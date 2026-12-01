@@ -9,12 +9,20 @@
 #include <stdexcept>
 #include <string>
 
+#ifdef _OPENMP
+#include <omp.h>
+#endif
+
 #include "config.h"
 #include "data.h"
 #include "evaluate.h"
 #include "model.h"
 #include "optimizer.h"
 #include "prof.h"
+
+#ifndef BUILD_VARIANT
+#define BUILD_VARIANT "unknown"  // set by the Makefile (-DBUILD_VARIANT="...")
+#endif
 
 namespace {
 
@@ -107,6 +115,12 @@ int main(int argc, char **argv) {
   std::cout << std::fixed << std::setprecision(4);
   print_config(cfg);
   std::cout << "compiler=" << __VERSION__ << "\n";
+#ifdef _OPENMP
+  std::cout << "build_variant=" << BUILD_VARIANT << " openmp=1 omp_max_threads="
+            << omp_get_max_threads() << "\n";
+#else
+  std::cout << "build_variant=" << BUILD_VARIANT << " openmp=0 omp_max_threads=1\n";
+#endif
   const auto t_all = Clock::now();
 
   const std::vector<Sample> train_samples = make_dataset(cfg.train_samples, cfg.seed, false);
@@ -119,8 +133,24 @@ int main(int argc, char **argv) {
   Model model(dims, cfg.seed + 7);
   std::cout << "vocab_size=" << vocab.size() << " parameters=" << model.params.size() << "\n";
 
-  train(cfg, &model, train_set);
+  try {
+    if (cfg.load_weights.empty()) {
+      train(cfg, &model, train_set);
+      if (!cfg.save_weights.empty()) {
+        model.save(cfg.save_weights, vocab);
+        std::cout << "saved weights to " << cfg.save_weights << "\n";
+      }
+    } else {
+      model.load(cfg.load_weights, vocab);  // inference only: no training
+      std::cout << "loaded weights from " << cfg.load_weights << " (training skipped)\n";
+    }
+  } catch (const std::exception &e) {
+    std::cerr << "error: " << e.what() << "\n";
+    return 1;
+  }
 
+  // ---- inference: teacher-forced evaluation + greedy generation ----
+  const auto t_inf = Clock::now();
   prof::reset();
   auto t0 = Clock::now();
   const LossStats st = teacher_forced_eval(&model, test_set, cfg.batch);
@@ -145,6 +175,7 @@ int main(int argc, char **argv) {
   std::cout << "exact_command_match_rate=" << static_cast<double>(exact) / n_eval << " ("
             << exact << "/" << n_eval << ")\n"
             << "generation_time_ms=" << seconds_since(t0) * 1000.0 << "\n"
+            << "inference_time_ms=" << seconds_since(t_inf) * 1000.0 << "\n"
             << "total_time_ms=" << seconds_since(t_all) * 1000.0 << "\n";
   return 0;
 }

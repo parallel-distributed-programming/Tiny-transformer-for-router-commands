@@ -1,7 +1,10 @@
 #include "model.h"
 
 #include <algorithm>
+#include <cstdint>
+#include <fstream>
 #include <random>
+#include <stdexcept>
 
 #include "prof.h"
 
@@ -253,4 +256,56 @@ void Model::decode_step(int token, int pos, KVCache *cache, float *logits) {
   }
   layernorm_forward(g_x_.data(), w.lnf_g, w.lnf_b, g_h_.data(), &mean, &rstd, 1, C);
   linear_forward(g_h_.data(), w.Wcls, w.bcls, logits, 1, C, V);
+}
+
+// ------------------------------------------------------------------ weights file
+//
+// Layout: magic "TGPTW001", int32 {V, C, H, F, L, kMaxLen}, int64 parameter
+// count, the V vocabulary characters, then the parameters (float32, in
+// ParamSet order). Native byte order (written and read on the same machine).
+
+namespace {
+constexpr char kMagic[8] = {'T', 'G', 'P', 'T', 'W', '0', '0', '1'};
+}  // namespace
+
+void Model::save(const std::string &path, const Vocab &vocab) const {
+  std::ofstream f(path, std::ios::binary);
+  if (!f) throw std::runtime_error("cannot open " + path + " for writing");
+  const int32_t shape[6] = {d_.V, d_.C, d_.H, d_.F, d_.L, kMaxLen};
+  const int64_t n = static_cast<int64_t>(params.size());
+  f.write(kMagic, sizeof kMagic);
+  f.write(reinterpret_cast<const char *>(shape), sizeof shape);
+  f.write(reinterpret_cast<const char *>(&n), sizeof n);
+  f.write(vocab.id_to_char.data(), vocab.size());
+  f.write(reinterpret_cast<const char *>(params.data.data()),
+          static_cast<std::streamsize>(n * sizeof(float)));
+  if (!f) throw std::runtime_error("failed writing " + path);
+}
+
+void Model::load(const std::string &path, const Vocab &vocab) {
+  std::ifstream f(path, std::ios::binary);
+  if (!f) throw std::runtime_error("cannot open " + path);
+  char magic[8];
+  int32_t shape[6];
+  int64_t n = 0;
+  f.read(magic, sizeof magic);
+  f.read(reinterpret_cast<char *>(shape), sizeof shape);
+  f.read(reinterpret_cast<char *>(&n), sizeof n);
+  if (!f || !std::equal(magic, magic + 8, kMagic))
+    throw std::runtime_error(path + " is not a TinyGPT weights file");
+  const int32_t want[6] = {d_.V, d_.C, d_.H, d_.F, d_.L, kMaxLen};
+  if (!std::equal(shape, shape + 6, want) || n != static_cast<int64_t>(params.size()))
+    throw std::runtime_error(
+        path + ": model shape differs (saved V,C,H,F,L = " + std::to_string(shape[0]) + "," +
+        std::to_string(shape[1]) + "," + std::to_string(shape[2]) + "," +
+        std::to_string(shape[3]) + "," + std::to_string(shape[4]) +
+        "); use the same --d-model/--n-head/--d-ff/--n-layer/--seed/--train-samples");
+  std::vector<char> chars(vocab.size());
+  f.read(chars.data(), vocab.size());
+  if (!f || chars != vocab.id_to_char)
+    throw std::runtime_error(path + ": vocabulary differs (use the same --seed/--train-samples)");
+  f.read(reinterpret_cast<char *>(params.data.data()),
+         static_cast<std::streamsize>(n * sizeof(float)));
+  if (!f || f.peek() != std::char_traits<char>::eof())
+    throw std::runtime_error(path + ": truncated or trailing data");
 }

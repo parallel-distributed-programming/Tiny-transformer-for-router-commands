@@ -27,6 +27,10 @@ const IntOpt kIntOpts[] = {
 const FloatOpt kFloatOpts[] = {
     {"--lr", &Config::lr}, {"--momentum", &Config::momentum}, {"--clip-norm", &Config::clip_norm},
 };
+struct StrOpt { const char *name; std::string Config::*field; };
+const StrOpt kStrOpts[] = {
+    {"--save-weights", &Config::save_weights}, {"--load-weights", &Config::load_weights},
+};
 
 }  // namespace
 
@@ -40,6 +44,8 @@ bool parse_args(int argc, char **argv, Config *cfg) {
       if (std::strcmp(a, o.name) == 0) ok = parse_int(argv[++i], &(cfg->*o.field));
     for (const auto &o : kFloatOpts)
       if (std::strcmp(a, o.name) == 0) ok = parse_float(argv[++i], &(cfg->*o.field));
+    for (const auto &o : kStrOpts)
+      if (std::strcmp(a, o.name) == 0) { cfg->*o.field = argv[++i]; ok = true; }
     if (!ok) return false;
   }
   return cfg->train_samples > 0 && cfg->test_samples > 0 && cfg->eval_exact_n > 0 &&
@@ -52,6 +58,9 @@ void print_usage(const char *prog) {
   std::cerr << "Usage: " << prog << " [options]\n";
   for (const auto &o : kIntOpts) std::cerr << "  " << o.name << " N\n";
   for (const auto &o : kFloatOpts) std::cerr << "  " << o.name << " X\n";
+  std::cerr << "  --save-weights FILE   write the trained weights to FILE\n"
+            << "  --load-weights FILE   read the weights from FILE and skip training\n"
+            << "                        (model options must match the saved model)\n";
   std::cerr << "  --no-cosine\n";
 }
 
@@ -64,4 +73,6 @@ void print_config(const Config &c) {
             << " cosine=" << c.cosine << " clip_norm=" << c.clip_norm
             << " train_samples=" << c.train_samples << " test_samples=" << c.test_samples
             << " eval_exact_n=" << c.eval_exact_n << " seed=" << c.seed << "\n";
+  if (!c.load_weights.empty()) std::cout << "load_weights=" << c.load_weights << "\n";
+  if (!c.save_weights.empty()) std::cout << "save_weights=" << c.save_weights << "\n";
 }

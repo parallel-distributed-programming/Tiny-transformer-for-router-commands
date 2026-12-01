@@ -7,14 +7,20 @@ causal transformer で解く直列版。予備実験（PyTorch）はこのブラ
 
 ```bash
 module purge && module load nvidia/25.9 cuda/12.9 && PATH=/work/gt81/share/env/llvm/bin:$PATH
-make            # tinygpt（本体）と check（正しさの検査）
-./check         # 勾配と生成経路の検査
-./tinygpt       # 推奨設定で学習 → 評価（計算ノードで: qsub run_job.sh）
+make            # 全バリアント（下記）の tinygpt と check。./tinygpt, ./check は serial 版へのリンク
+./check         # 勾配・生成経路・重みファイルの検査
+./tinygpt       # 推奨設定で学習 → 評価（計算ノードで）
 ```
 
 主なオプション（既定値 = 推奨設定）: `--steps 12000 --batch 8 --lr 0.3 --momentum 0.9 --warmup 100
 --n-layer 2 --n-head 4 --d-model 64 --d-ff 256 --test-samples 600 --eval-exact-n 600 --seed 42`
 （`--no-cosine` で cosine 減衰なし）。
+
+重みファイル:
+
+- `--save-weights FILE`: 学習後に重みを保存
+- `--load-weights FILE`: 重みを読み込み、**学習をせずに**評価と生成（推論）だけを行う。
+  モデルの形（`--d-model` など）と語彙（`--seed`, `--train-samples`）が保存時と違うとエラー
 
 ## 結果（Miyabi 計算ノード, Grace 1 コア, clang++ -O3）
 
@@ -40,7 +46,10 @@ make            # tinygpt（本体）と check（正しさの検査）
 | `main.cc` | 学習ループと評価の呼び出し、時間計測 |
 | `prof.h/.cc` | 演算ごとの時間計測（`PROF_SCOPE`）。呼び出し側（`model.cc`, `main.cc`）に置いてある |
 | `check.cc` | 検査: 有限差分との勾配比較、`decode_step` と `forward` の一致、`--dump` |
-| `bench_job.sh` | 計測用ジョブ。1 回実行してログを `results/` に保存（マシン・コンパイラ・コミットも記録） |
+| `Makefile` | バリアント（段階）ごとに `build/<variant>/` へビルド |
+| `run_job.sh` | 計算ノードで全バリアントをビルドし、`check` を複数スレッド数で実行 |
+| `bench_job.sh` | 計測用ジョブ。ビルド済みバイナリをスレッド数 × 繰り返し回数だけ実行し、1 実行 1 ログで `results/` に保存 |
+| `tools/submit_bench.sh` | バイナリを `snapshots/` にコピーしてから `bench_job.sh` を投入する |
 | `tools/summarize_runs.py` | `results/*.log` を集計（中央値・最小・最大、演算別の内訳、ベースライン比の速度向上） |
 | `tools/compare_with_torch.py` | `./check --dump f` の重み・勾配を PyTorch autograd（float64）と比較 |
 
@@ -62,15 +71,65 @@ profile[train] unaccounted time_ms=... share=...
 - 計測は ops.cc の外側にあるので、ops.cc を並列化しても同じ区間で比べられる。
   GPU カーネルのように非同期に動くものは、区間の終わりで同期してから測ること
 
-Miyabi での手順:
+## 実験の進め方（段階ごとの比較）
+
+### バリアント
+
+ソースは 1 つで、段階はプリプロセッサのスイッチで切り替える。`Makefile` の `VARIANTS` と `FLAGS_<name>`:
+
+| バリアント | フラグ | 実行ファイル |
+|---|---|---|
+| `serial` | なし（`-fopenmp` も付けない = 元のコード） | `build/serial/tinygpt` |
+| `linear` | `-fopenmp -DPAR_LINEAR` | `build/linear/tinygpt` |
+| `linear_attn` | `-fopenmp -DPAR_LINEAR -DPAR_ATTN` | `build/linear_attn/tinygpt` |
+| `all` | `-fopenmp -DPAR_LINEAR -DPAR_ATTN -DPAR_OTHER` | `build/all/tinygpt` |
+
+並列化のコードは、その段階のマクロで囲んで書く（例: `linear_forward` の指示文を
+`#ifdef PAR_LINEAR` … `#endif` で囲む）。こうすると serial はいつでも元のコードのままで、
+前の段階も作り直せる。段階を増やすときは `VARIANTS` に名前を足し、`FLAGS_<name>` を定義する。
+プログラムは最初に `build_variant=... openmp=... omp_max_threads=...` を出力する。
+
+### 手順（Miyabi）
 
 ```bash
-qsub run_job.sh                                   # ビルドと ./check（1 回だけ）
-for i in 1 2 3 4 5; do qsub bench_job.sh; done    # 直列版を 5 回
-python3 tools/summarize_runs.py results/*.log     # 集計（Markdown の表）
-# 並列版はラベルを付けて同じように測ると、serial に対する速度向上が出る
-qsub -v LABEL=omp_linear,OMP_NUM_THREADS=8 bench_job.sh
+make                                  # ログインノードでビルド
+qsub run_job.sh                       # 計算ノードで全バリアントの check（1, 4, 18 スレッド）
+
+# 1 回だけ: serial で学習して重みを保存（約 5 分）
+tools/submit_bench.sh serial 1 1 train -- --save-weights weights/default.bin
+
+# 推論だけを計測（学習済みの重みを読み込む）
+W="--load-weights weights/default.bin"
+tools/submit_bench.sh serial 1 5 -- $W                         # 直列ベースライン 5 回
+tools/submit_bench.sh linear "1 2 4 8 12 18" 5 -- $W           # スレッド数を振って 5 回ずつ
+tools/submit_bench.sh linear_attn "1 2 4 8 12 18" 5 -- $W
+
+python3 tools/summarize_runs.py results/*.log --csv summary.csv   # 集計
 ```
+
+`tools/submit_bench.sh VARIANT "THREADS" REPS [LABEL] [-- プログラムのオプション]`:
+
+- `build/VARIANT/tinygpt` がソースより古ければ止まる（先に `make`）
+- バイナリを `snapshots/<label>_<日時>_<commit>` にコピーしてから投入する。投入後にソースを
+  書き換えてビルドし直しても、待ち行列のジョブは投入時のバイナリで動く。
+  未コミットの変更があれば、その差分も `.diff` として隣に保存する
+- 1 ジョブの中で「繰り返し × スレッド数」を全部実行する（`OMP_PROC_BIND=close`, `OMP_PLACES=cores`）。
+  ログは `results/<label>_t<threads>_r<rep>_<日時>_<job>.log`
+- 1 ジョブの制限時間は 12 分。学習ありの実行（約 4.5 分）は 1 ジョブ 1〜2 回にする
+- lecture-mig で使えるのは 18 コア（`nproc=18`）
+
+`tools/summarize_runs.py` は、実行を（推論のみ / 学習あり）×ラベル×スレッド数でまとめ、
+中央値・serial（1 スレッド）に対する速度向上・完全一致率と、teacher-forced 評価の演算グループ別の時間を表にする。
+`--csv` はグラフ用（`mode,label,threads,runs,metric,median,min,max`）、`--detail` は min / max / ばらつき。
+
+注意:
+
+- 推論の時間が短くて測定がぶれるときは、`--test-samples 3000 --eval-exact-n 3000` のように件数を増やす
+  （テスト用の文は学習に使わないので、同じ重みのまま増やせる）
+- `prof` の計測（`PROF_SCOPE`）はスレッドセーフではない。`forward` の呼び出し自体を
+  複数スレッドから同時に行う並列化（例: 生成を文ごとに並列化）をするなら、その区間では計測を外すか工夫が要る
+- 生成（`decode_step`）は `Model` の作業用バッファ（`g_x_` など）を共有している。
+  文ごとに並列化するなら、スレッドごとにバッファを持たせる必要がある
 
 ## 計算の流れ
 
@@ -123,6 +182,8 @@ GPU へは 1 回の転送で済む。
 - `./check`:
   1. 勾配と中心差分の比較（float と ReLU の折れ目のため近似。90% 以上が 5% 以内なら OK）
   2. KV キャッシュを使う `decode_step` と、まとめて計算する `forward` の logits の一致
+  3. 重みファイルの保存 → 読み込みで重みが変わらないこと
+- 並列版は `build/<variant>/check` を複数のスレッド数で（`qsub run_job.sh`）
 - `./check --dump f && python tools/compare_with_torch.py f`: PyTorch autograd との比較。
   現在の実装は全テンソルで相対誤差 < 1e-6。
 

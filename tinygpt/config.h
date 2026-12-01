@@ -1,6 +1,8 @@
 // Run-time configuration (command-line options).
 #pragma once
 
+#include <string>
+
 struct Config {
   // ---- data (same meaning as app.cc) ----
   int train_samples = 12000;  // training lines drawn (with replacement) from 460 settings
@@ -24,6 +26,10 @@ struct Config {
 
   int seed = 42;
   int print_every = 1000;     // in training lines
+
+  // ---- weights file (for inference-only runs) ----
+  std::string save_weights;   // after training, write the weights here
+  std::string load_weights;   // read the weights from here and skip training
 };
 
 bool parse_args(int argc, char **argv, Config *cfg);

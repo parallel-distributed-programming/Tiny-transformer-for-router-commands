@@ -12,6 +12,7 @@
 // optimizer step as single loops, and the whole model as one memcpy to a GPU.
 #pragma once
 
+#include <string>
 #include <vector>
 
 #include "data.h"
@@ -81,6 +82,12 @@ class Model {
   // logits for the next one. K/V of earlier positions come from the cache.
   KVCache new_cache() const;
   void decode_step(int token, int pos, KVCache *cache, float *logits);
+
+  // Weights file: the parameters plus the model shape and the vocabulary, so
+  // that load() can refuse a file that does not match. Both throw
+  // std::runtime_error on failure.
+  void save(const std::string &path, const Vocab &vocab) const;
+  void load(const std::string &path, const Vocab &vocab);
 
   const ModelDims &dims() const { return d_; }
   const float *logits() const { return logits_.data(); }  // (B*T, V) of the last forward()

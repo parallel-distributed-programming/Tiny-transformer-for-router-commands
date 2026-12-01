@@ -1,7 +1,8 @@
 // Correctness checks for the model code (run them again after parallelizing):
 //   1. backward() against central finite differences of forward();
 //   2. decode_step() (KV cache) against forward() on the same line;
-//   3. optional: --dump FILE writes weights, batch, loss and gradients so that
+//   3. Model::save() / Model::load() round trip;
+//   4. optional: --dump FILE writes weights, batch, loss and gradients so that
 //      tools/compare_with_torch.py can compare them with PyTorch autograd.
 //
 // About 1: in float precision and with ReLU kinks, finite differences are only
@@ -98,5 +99,13 @@ int main(int argc, char **argv) {
   const bool decode_ok = max_diff < 1e-4;
   std::printf("decode_step vs forward: max |logit difference| %.2e -> %s\n", max_diff,
               decode_ok ? "OK" : "FAILED");
-  return (grad_ok && decode_ok) ? 0 : 1;
+  // ---- 3. weights file round trip ----
+  const char *tmp_path = "check_weights.tmp";
+  model.save(tmp_path, vocab);
+  Model reloaded(dims, 2);  // different seed -> different initial weights
+  reloaded.load(tmp_path, vocab);
+  std::remove(tmp_path);
+  const bool io_ok = reloaded.params.data == model.params.data;
+  std::printf("weights save/load round trip -> %s\n", io_ok ? "OK" : "FAILED");
+  return (grad_ok && decode_ok && io_ok) ? 0 : 1;
 }
