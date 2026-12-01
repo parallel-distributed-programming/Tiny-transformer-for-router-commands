@@ -5,7 +5,9 @@
 #include <iomanip>
 #include <iostream>
 #include <random>
+#include <sstream>
 #include <stdexcept>
+#include <string>
 
 #include "config.h"
 #include "data.h"
@@ -19,6 +21,14 @@ namespace {
 using Clock = std::chrono::steady_clock;
 double seconds_since(Clock::time_point t0) {
   return std::chrono::duration<double>(Clock::now() - t0).count();
+}
+
+// Losses fall to 1e-4 and below, where the fixed 4 decimals used for the
+// other values would round them away; print 5 significant digits instead.
+std::string sci(double x) {
+  std::ostringstream ss;
+  ss << std::scientific << std::setprecision(4) << x;
+  return ss.str();
 }
 
 void train(const Config &cfg, Model *model, const std::vector<Example> &train_set) {
@@ -71,7 +81,7 @@ void train(const Config &cfg, Model *model, const std::vector<Example> &train_se
     const int prev = done;
     done += B;
     if (done / cfg.print_every != prev / cfg.print_every || done == cfg.steps) {
-      std::cout << "step " << done << " avg_train_loss=" << run_loss / run_targets
+      std::cout << "step " << done << " avg_train_loss=" << sci(run_loss / run_targets)
                 << " lr=" << learning_rate(cfg, u, n_updates)
                 << " time_s=" << seconds_since(t0) << std::endl;
       run_loss = 0.0;
@@ -115,7 +125,7 @@ int main(int argc, char **argv) {
   auto t0 = Clock::now();
   const LossStats st = teacher_forced_eval(&model, test_set, cfg.batch);
   const double eval_sec = seconds_since(t0);
-  std::cout << "test_command_teacher_forced_loss=" << st.loss_sum / st.n_targets << "\n"
+  std::cout << "test_command_teacher_forced_loss=" << sci(st.loss_sum / st.n_targets) << "\n"
             << "test_command_next_char_accuracy="
             << static_cast<double>(st.n_correct) / st.n_targets << "\n"
             << "teacher_forced_eval_time_ms=" << eval_sec * 1000.0 << "\n";
