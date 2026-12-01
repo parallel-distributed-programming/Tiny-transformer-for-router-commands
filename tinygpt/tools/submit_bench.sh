@@ -28,7 +28,14 @@ fi
 variant=$1 threads=$2 reps=$3
 shift 3
 label=$variant
-if [ $# -gt 0 ] && [ "$1" != "--" ]; then label=$1; shift; fi
+if [ $# -gt 0 ] && [ "$1" != "--" ]; then
+  case $1 in
+    -*) echo "program options go after \"--\", e.g."
+        echo "  $0 $variant \"$threads\" $reps -- $*"
+        exit 1 ;;
+  esac
+  label=$1; shift
+fi
 [ $# -gt 0 ] && [ "$1" = "--" ] && shift
 args="$*"
 

@@ -1,4 +1,5 @@
-// Wall-clock profile of the training step, broken down by operation.
+// Wall-clock profile of the training step, the teacher-forced evaluation and
+// the generation, broken down by operation.
 //
 //   { PROF_SCOPE(prof::kLinearFwdQkv, flops); linear_forward(...); }
 //
@@ -10,7 +11,11 @@
 // the same way. For asynchronous GPU kernels, synchronize before a scope ends.
 //
 // Overhead: two clock reads per scope, about 60 scopes per weight update,
-// i.e. microseconds against ~170 ms per update.
+// i.e. microseconds against ~170 ms per update. Generation has ~25 scopes per
+// character (one row each), so there the overhead is a few percent; see README.
+//
+// Not thread-safe: g_stat is shared. Keep scopes outside parallel regions (as
+// now: they wrap whole kernel calls), or give each thread its own counters.
 #pragma once
 
 #include <chrono>
@@ -22,6 +27,8 @@ enum Section {
   // forward
   kEmbedFwd, kLayerNormFwd, kLinearFwdQkv, kAttentionFwd, kLinearFwdOut, kResidualAdd,
   kLinearFwdFf1, kReluFwd, kLinearFwdFf2, kLinearFwdCls, kSoftmaxCeFwd,
+  // generation only (decode_step / greedy_generate)
+  kKvCacheStore, kGreedyPick,
   // backward
   kSoftmaxCeBwd, kLinearBwdCls, kLayerNormBwd, kLinearBwdFf2, kReluBwd, kLinearBwdFf1,
   kLinearBwdOut, kAttentionBwd, kLinearBwdQkv, kEmbedBwd,

@@ -124,6 +124,10 @@ python3 tools/summarize_runs.py results/*.log --csv summary.csv   # 集計
 
 注意:
 
+- 演算ごとの時間は、学習（`profile[train]`）、teacher-forced 評価（`profile[eval]`）、
+  生成（`profile[gen]`）のそれぞれで出る。生成は 1 文字ごとに約 25 区間を測るので、計測自体で
+  生成時間が 1〜4% ほど長くなる（ログインノードで計測。並列版も同じ計測が入るので比較は公平）。
+  生成だけの区間: `kv_cache_store`（K, V をキャッシュへ書く）、`greedy_pick`（次の文字の argmax）
 - 推論の時間が短くて測定がぶれるときは、`--test-samples 3000 --eval-exact-n 3000` のように件数を増やす
   （テスト用の文は学習に使わないので、同じ重みのまま増やせる）
 - `prof` の計測（`PROF_SCOPE`）はスレッドセーフではない。`forward` の呼び出し自体を

@@ -161,6 +161,7 @@ int main(int argc, char **argv) {
             << "teacher_forced_eval_time_ms=" << eval_sec * 1000.0 << "\n";
   prof::report(std::cout, "eval", eval_sec);
 
+  prof::reset();
   t0 = Clock::now();
   const int n_eval = std::min(cfg.eval_exact_n, static_cast<int>(test_samples.size()));
   int exact = 0;
@@ -172,10 +173,12 @@ int main(int argc, char **argv) {
                 << "\nexample_expected=" << test_samples[i].command
                 << "\nexample_generated=" << pred << "\n";
   }
+  const double gen_sec = seconds_since(t0);
   std::cout << "exact_command_match_rate=" << static_cast<double>(exact) / n_eval << " ("
             << exact << "/" << n_eval << ")\n"
-            << "generation_time_ms=" << seconds_since(t0) * 1000.0 << "\n"
-            << "inference_time_ms=" << seconds_since(t_inf) * 1000.0 << "\n"
+            << "generation_time_ms=" << gen_sec * 1000.0 << "\n";
+  prof::report(std::cout, "gen", gen_sec);
+  std::cout << "inference_time_ms=" << seconds_since(t_inf) * 1000.0 << "\n"
             << "total_time_ms=" << seconds_since(t_all) * 1000.0 << "\n";
   return 0;
 }

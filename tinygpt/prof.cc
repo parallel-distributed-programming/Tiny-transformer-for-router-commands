@@ -30,6 +30,8 @@ const Info kInfo[] = {
     {"linear_fwd_ff2", "linear", "forward"},
     {"linear_fwd_cls", "linear", "forward"},
     {"softmax_ce_fwd", "loss", "forward"},
+    {"kv_cache_store", "kv_cache", "forward"},
+    {"greedy_pick", "sampling", "forward"},
 
     {"softmax_ce_bwd", "loss", "backward"},
     {"linear_bwd_cls", "linear", "backward"},

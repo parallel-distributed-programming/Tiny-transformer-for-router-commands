@@ -12,8 +12,8 @@ Printed per mode:
   1. one row per (label, threads): median times over the runs, speedups over
      the baseline (label --baseline, 1 thread, median against median), and the
      exact-match rate (it should not change when parallelizing);
-  2. the per-operation-group profile of the teacher-forced evaluation
-     (and of training, for training runs), median time in ms;
+  2. the per-operation-group profile of the teacher-forced evaluation, of
+     the generation (and of training, for training runs), median time in ms;
   3. with --detail: every group's metrics with min / max / spread.
 --csv writes the same medians (with min and max) in long format:
   mode,label,threads,runs,metric,median,min,max
@@ -165,12 +165,13 @@ def print_mode(mode, groups, baseline, rows_out):
                 rows_out.append([mode, key[0], key[1], len(runs), mkey, *s])
     print()
 
-    for tag in ("eval", "train"):
+    for tag in ("eval", "gen", "train"):
         all_runs = [r for k in keys for r in groups[k]]
         names = profile_groups(all_runs, tag)
         if not names:
             continue
-        what = "teacher-forced evaluation" if tag == "eval" else "training"
+        what = {"eval": "teacher-forced evaluation", "gen": "generation",
+                "train": "training"}[tag]
         print(f"Profile of the {what}: median time [ms] per operation group\n")
         print("| label | threads | " + " | ".join(names) + " |")
         print("|---|---:|" + "---:|" * len(names))

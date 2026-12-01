@@ -2,6 +2,8 @@
 
 #include <algorithm>
 
+#include "prof.h"
+
 LossStats teacher_forced_eval(Model *model, const std::vector<Example> &test, int batch) {
   LossStats total;
   for (size_t i = 0; i < test.size(); i += batch) {
@@ -26,8 +28,9 @@ std::string greedy_generate(Model *model, const Sample &s, const Vocab &v, int m
   for (int tok : prompt) model->decode_step(tok, pos++, &cache, logits.data());
   std::string out;
   for (int step = 0; step < max_new && pos < kMaxLen; ++step) {
-    const int next = static_cast<int>(std::max_element(logits.begin(), logits.end()) -
-                                      logits.begin());
+    int next;
+    { PROF_SCOPE(prof::kGreedyPick);
+      next = static_cast<int>(std::max_element(logits.begin(), logits.end()) - logits.begin()); }
     const char c = v.id_to_char[next];
     if (c == '\n') break;
     out.push_back(c);

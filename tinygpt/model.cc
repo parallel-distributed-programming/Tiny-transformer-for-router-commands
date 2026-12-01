@@ -232,29 +232,44 @@ void Model::decode_step(int token, int pos, KVCache *cache, float *logits) {
   const Weights &w = params.w;
   float mean, rstd;
 
-  embedding_forward(&token, w.E, w.P + static_cast<size_t>(pos) * C, g_x_.data(), 1, 1, C);
+  { PROF_SCOPE(prof::kEmbedFwd);
+    embedding_forward(&token, w.E, w.P + static_cast<size_t>(pos) * C, g_x_.data(), 1, 1, C); }
   for (int l = 0; l < d_.L; ++l) {
     const LayerWeights &lw = w.layers[l];
     float *K = cache->k.data() + static_cast<size_t>(l) * kMaxLen * C;
     float *Vc = cache->v.data() + static_cast<size_t>(l) * kMaxLen * C;
 
-    layernorm_forward(g_x_.data(), lw.ln1_g, lw.ln1_b, g_h_.data(), &mean, &rstd, 1, C);
-    linear_forward(g_h_.data(), lw.Wqkv, nullptr, g_qkv_.data(), 1, C, 3 * C);
-    std::copy(g_qkv_.begin() + C, g_qkv_.begin() + 2 * C, K + static_cast<size_t>(pos) * C);
-    std::copy(g_qkv_.begin() + 2 * C, g_qkv_.end(), Vc + static_cast<size_t>(pos) * C);
-    for (int h = 0; h < H; ++h)  // PARALLEL: h
-      attend_one_query(g_qkv_.data() + h * Dh, K + h * Dh, Vc + h * Dh, C, pos + 1, Dh,
-                       g_p_.data(), g_att_.data() + h * Dh);
-    linear_forward(g_att_.data(), lw.Wo, nullptr, g_tmp_.data(), 1, C, C);
-    add(g_x_.data(), g_tmp_.data(), g_x_.data(), C);
+    { PROF_SCOPE(prof::kLayerNormFwd);
+      layernorm_forward(g_x_.data(), lw.ln1_g, lw.ln1_b, g_h_.data(), &mean, &rstd, 1, C); }
+    { PROF_SCOPE(prof::kLinearFwdQkv, linear_flops(1, C, 3 * C));
+      linear_forward(g_h_.data(), lw.Wqkv, nullptr, g_qkv_.data(), 1, C, 3 * C); }
+    { PROF_SCOPE(prof::kKvCacheStore);
+      std::copy(g_qkv_.begin() + C, g_qkv_.begin() + 2 * C, K + static_cast<size_t>(pos) * C);
+      std::copy(g_qkv_.begin() + 2 * C, g_qkv_.end(), Vc + static_cast<size_t>(pos) * C); }
+    // one query against pos+1 keys: 4*Dh*(pos+1) FLOPs per head
+    { PROF_SCOPE(prof::kAttentionFwd, 4.0 * C * (pos + 1));
+      for (int h = 0; h < H; ++h)  // PARALLEL: h
+        attend_one_query(g_qkv_.data() + h * Dh, K + h * Dh, Vc + h * Dh, C, pos + 1, Dh,
+                         g_p_.data(), g_att_.data() + h * Dh); }
+    { PROF_SCOPE(prof::kLinearFwdOut, linear_flops(1, C, C));
+      linear_forward(g_att_.data(), lw.Wo, nullptr, g_tmp_.data(), 1, C, C); }
+    { PROF_SCOPE(prof::kResidualAdd);
+      add(g_x_.data(), g_tmp_.data(), g_x_.data(), C); }
 
-    layernorm_forward(g_x_.data(), lw.ln2_g, lw.ln2_b, g_h_.data(), &mean, &rstd, 1, C);
-    linear_forward(g_h_.data(), lw.W1, lw.b1, g_ff_.data(), 1, C, F);
-    relu_forward(g_ff_.data(), g_ff_.data(), F);
-    linear_forward(g_ff_.data(), lw.W2, lw.b2, g_tmp_.data(), 1, F, C);
-    add(g_x_.data(), g_tmp_.data(), g_x_.data(), C);
+    { PROF_SCOPE(prof::kLayerNormFwd);
+      layernorm_forward(g_x_.data(), lw.ln2_g, lw.ln2_b, g_h_.data(), &mean, &rstd, 1, C); }
+    { PROF_SCOPE(prof::kLinearFwdFf1, linear_flops(1, C, F));
+      linear_forward(g_h_.data(), lw.W1, lw.b1, g_ff_.data(), 1, C, F); }
+    { PROF_SCOPE(prof::kReluFwd);
+      relu_forward(g_ff_.data(), g_ff_.data(), F); }
+    { PROF_SCOPE(prof::kLinearFwdFf2, linear_flops(1, F, C));
+      linear_forward(g_ff_.data(), lw.W2, lw.b2, g_tmp_.data(), 1, F, C); }
+    { PROF_SCOPE(prof::kResidualAdd);
+      add(g_x_.data(), g_tmp_.data(), g_x_.data(), C); }
   }
-  layernorm_forward(g_x_.data(), w.lnf_g, w.lnf_b, g_h_.data(), &mean, &rstd, 1, C);
+  { PROF_SCOPE(prof::kLayerNormFwd);
+    layernorm_forward(g_x_.data(), w.lnf_g, w.lnf_b, g_h_.data(), &mean, &rstd, 1, C); }
+  PROF_SCOPE(prof::kLinearFwdCls, linear_flops(1, C, V));
   linear_forward(g_h_.data(), w.Wcls, w.bcls, logits, 1, C, V);
 }
 
