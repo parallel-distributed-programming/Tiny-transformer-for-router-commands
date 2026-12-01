@@ -4,8 +4,8 @@
 CXX       = clang++   # override with: make CXX=g++
 CXXFLAGS ?= -O3 -Wall -Wextra -std=c++17
 
-COMMON = config.o data.o ops.o model.o optimizer.o evaluate.o
-HEADERS = config.h data.h ops.h model.h optimizer.h evaluate.h
+COMMON = config.o data.o ops.o model.o optimizer.o evaluate.o prof.o
+HEADERS = config.h data.h ops.h model.h optimizer.h evaluate.h prof.h
 
 all: tinygpt check
 

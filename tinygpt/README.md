@@ -38,8 +38,39 @@ make            # tinygpt（本体）と check（正しさの検査）
 | `optimizer.h/.cc` | 勾配ノルムのクリップ、モーメンタム SGD、学習率（warm-up + cosine） |
 | `evaluate.h/.cc` | teacher-forced 評価、貪欲生成 |
 | `main.cc` | 学習ループと評価の呼び出し、時間計測 |
+| `prof.h/.cc` | 演算ごとの時間計測（`PROF_SCOPE`）。呼び出し側（`model.cc`, `main.cc`）に置いてある |
 | `check.cc` | 検査: 有限差分との勾配比較、`decode_step` と `forward` の一致、`--dump` |
+| `bench_job.sh` | 計測用ジョブ。1 回実行してログを `results/` に保存（マシン・コンパイラ・コミットも記録） |
+| `tools/summarize_runs.py` | `results/*.log` を集計（中央値・最小・最大、演算別の内訳、ベースライン比の速度向上） |
 | `tools/compare_with_torch.py` | `./check --dump f` の重み・勾配を PyTorch autograd（float64）と比較 |
+
+## 時間の測り方
+
+`./tinygpt` は学習と teacher-forced 評価のあとに、演算ごとの時間を出力する:
+
+```
+profile[train] section=linear_fwd_qkv group=linear phase=forward calls=3000 time_ms=... share=... gflops=...
+profile[train] group=attention time_ms=... share=...
+profile[train] phase=backward time_ms=... share=...
+profile[train] unaccounted time_ms=... share=...
+```
+
+- `share` は学習時間（`training_time_ms`）に対する割合。`unaccounted` はどの区間にも入らない時間（ログ出力など）
+- linear は層ごとの形が違うので `qkv / out / ff1 / ff2 / cls` に分けてある
+- `gflops` は linear と attention のみ。パディング行も含め、ループが実際に計算した量で数える
+  （linear: forward 2·N·in·out、backward 4·N·in·out。attention: forward 2·B·C·T(T+1)、backward 4·B·C·T(T+1)）
+- 計測は ops.cc の外側にあるので、ops.cc を並列化しても同じ区間で比べられる。
+  GPU カーネルのように非同期に動くものは、区間の終わりで同期してから測ること
+
+Miyabi での手順:
+
+```bash
+qsub run_job.sh                                   # ビルドと ./check（1 回だけ）
+for i in 1 2 3 4 5; do qsub bench_job.sh; done    # 直列版を 5 回
+python3 tools/summarize_runs.py results/*.log     # 集計（Markdown の表）
+# 並列版はラベルを付けて同じように測ると、serial に対する速度向上が出る
+qsub -v LABEL=omp_linear,OMP_NUM_THREADS=8 bench_job.sh
+```
 
 ## 計算の流れ
 

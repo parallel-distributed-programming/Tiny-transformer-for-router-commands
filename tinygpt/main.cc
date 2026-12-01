@@ -12,6 +12,7 @@
 #include "evaluate.h"
 #include "model.h"
 #include "optimizer.h"
+#include "prof.h"
 
 namespace {
 
@@ -29,29 +30,39 @@ void train(const Config &cfg, Model *model, const std::vector<Example> &train_se
   double run_loss = 0.0;
   long run_targets = 0, total_targets = 0;
   int clipped = 0, done = 0;
+  prof::reset();
   const auto t0 = Clock::now();
   for (int u = 0; u < n_updates; ++u) {
     // 1. draw a mini-batch of lines
     const int B = std::min(cfg.batch, cfg.steps - done);
-    std::vector<const Example *> group;
-    for (int b = 0; b < B; ++b) group.push_back(&train_set[pick(rng)]);
-    const Batch batch = make_batch(group);
+    Batch batch;
+    {
+      PROF_SCOPE(prof::kMakeBatch);
+      std::vector<const Example *> group;
+      for (int b = 0; b < B; ++b) group.push_back(&train_set[pick(rng)]);
+      batch = make_batch(group);
+    }
 
     // 2. forward + backward (gradient of the mean loss over the batch)
-    std::fill(model->grads.data.begin(), model->grads.data.end(), 0.0f);
+    { PROF_SCOPE(prof::kZeroGrad);
+      std::fill(model->grads.data.begin(), model->grads.data.end(), 0.0f); }
     const LossStats st = model->forward(batch);
     model->backward(batch);
 
     // 3. clip and update
     float *g = model->grads.data.data();
     const size_t n = model->grads.size();
-    const double norm = grad_norm(g, n);
-    if (!std::isfinite(norm)) throw std::runtime_error("non-finite gradient");
-    if (norm > cfg.clip_norm) {
-      scale_grad(g, n, static_cast<float>(cfg.clip_norm / norm));
-      ++clipped;
+    {
+      PROF_SCOPE(prof::kGradNormClip);
+      const double norm = grad_norm(g, n);
+      if (!std::isfinite(norm)) throw std::runtime_error("non-finite gradient");
+      if (norm > cfg.clip_norm) {
+        scale_grad(g, n, static_cast<float>(cfg.clip_norm / norm));
+        ++clipped;
+      }
     }
-    opt.step(model->params.data.data(), g, learning_rate(cfg, u, n_updates));
+    { PROF_SCOPE(prof::kSgdStep);
+      opt.step(model->params.data.data(), g, learning_rate(cfg, u, n_updates)); }
 
     // 4. report
     run_loss += st.loss_sum;
@@ -70,7 +81,9 @@ void train(const Config &cfg, Model *model, const std::vector<Example> &train_se
   const double sec = seconds_since(t0);
   std::cout << "training_time_ms=" << sec * 1000.0 << "\n"
             << "weight_updates=" << n_updates << " clipped_updates=" << clipped << "\n"
-            << "training_characters_per_second=" << total_targets / sec << "\n";
+            << "training_characters_per_second=" << total_targets / sec << "\n"
+            << "training_ms_per_update=" << sec * 1000.0 / n_updates << "\n";
+  prof::report(std::cout, "train", sec);
 }
 
 }  // namespace
@@ -83,6 +96,8 @@ int main(int argc, char **argv) {
   }
   std::cout << std::fixed << std::setprecision(4);
   print_config(cfg);
+  std::cout << "compiler=" << __VERSION__ << "\n";
+  const auto t_all = Clock::now();
 
   const std::vector<Sample> train_samples = make_dataset(cfg.train_samples, cfg.seed, false);
   const std::vector<Sample> test_samples = make_dataset(cfg.test_samples, cfg.seed, true);
@@ -96,12 +111,15 @@ int main(int argc, char **argv) {
 
   train(cfg, &model, train_set);
 
+  prof::reset();
   auto t0 = Clock::now();
   const LossStats st = teacher_forced_eval(&model, test_set, cfg.batch);
+  const double eval_sec = seconds_since(t0);
   std::cout << "test_command_teacher_forced_loss=" << st.loss_sum / st.n_targets << "\n"
             << "test_command_next_char_accuracy="
             << static_cast<double>(st.n_correct) / st.n_targets << "\n"
-            << "teacher_forced_eval_time_ms=" << seconds_since(t0) * 1000.0 << "\n";
+            << "teacher_forced_eval_time_ms=" << eval_sec * 1000.0 << "\n";
+  prof::report(std::cout, "eval", eval_sec);
 
   t0 = Clock::now();
   const int n_eval = std::min(cfg.eval_exact_n, static_cast<int>(test_samples.size()));
@@ -116,6 +134,7 @@ int main(int argc, char **argv) {
   }
   std::cout << "exact_command_match_rate=" << static_cast<double>(exact) / n_eval << " ("
             << exact << "/" << n_eval << ")\n"
-            << "generation_time_ms=" << seconds_since(t0) * 1000.0 << "\n";
+            << "generation_time_ms=" << seconds_since(t0) * 1000.0 << "\n"
+            << "total_time_ms=" << seconds_since(t_all) * 1000.0 << "\n";
   return 0;
 }

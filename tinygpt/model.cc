@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <random>
 
+#include "prof.h"
+
 namespace {
 
 // Lays out all tensors one after another in `base` (or only counts them when
@@ -95,11 +97,23 @@ Model::Model(const ModelDims &dims, int seed) : params(dims), grads(dims), d_(di
 
 // ------------------------------------------------------------------ forward
 
+// FLOP counts for the profile (multiply-add = 2). They count what the loops
+// actually compute, padding rows included.
+//   linear:    forward 2*N*in*out; backward 4*N*in*out (dx and dW)
+//   attention: (b, h, i, j<=i) pairs = B*H*T*(T+1)/2, each 4*Dh FLOPs forward
+//              (q.k and p*v) and 8*Dh backward (passes 1-3), so with H*Dh = C
+//              forward 2*B*C*T*(T+1), backward 4*B*C*T*(T+1).
+namespace {
+double linear_flops(int N, int in, int out) { return 2.0 * N * in * out; }
+double attention_flops(int B, int T, int C) { return 2.0 * B * C * T * (T + 1.0); }
+}  // namespace
+
 LossStats Model::forward(const Batch &bt) {
   const int B = bt.B, T = bt.T, N = B * T, C = d_.C, F = d_.F, H = d_.H, V = d_.V;
   const Weights &w = params.w;
 
-  embedding_forward(bt.tokens.data(), w.E, w.P, acts_[0].x.data(), B, T, C);
+  { PROF_SCOPE(prof::kEmbedFwd);
+    embedding_forward(bt.tokens.data(), w.E, w.P, acts_[0].x.data(), B, T, C); }
 
   for (int l = 0; l < d_.L; ++l) {
     const LayerWeights &lw = w.layers[l];
@@ -107,25 +121,38 @@ LossStats Model::forward(const Batch &bt) {
     float *x_out = (l + 1 < d_.L) ? acts_[l + 1].x.data() : x_final_.data();
 
     // attention sub-block: x_mid = x + Wo · Attn(LN1(x) · Wqkv)
-    layernorm_forward(a.x.data(), lw.ln1_g, lw.ln1_b, a.ln1.data(), a.ln1_mean.data(),
-                      a.ln1_rstd.data(), N, C);
-    linear_forward(a.ln1.data(), lw.Wqkv, nullptr, a.qkv.data(), N, C, 3 * C);
-    attention_forward(a.qkv.data(), a.att_p.data(), a.att_out.data(), B, T, C, H);
-    linear_forward(a.att_out.data(), lw.Wo, nullptr, tmp_.data(), N, C, C);
-    add(a.x.data(), tmp_.data(), a.x_mid.data(), static_cast<size_t>(N) * C);
+    { PROF_SCOPE(prof::kLayerNormFwd);
+      layernorm_forward(a.x.data(), lw.ln1_g, lw.ln1_b, a.ln1.data(), a.ln1_mean.data(),
+                        a.ln1_rstd.data(), N, C); }
+    { PROF_SCOPE(prof::kLinearFwdQkv, linear_flops(N, C, 3 * C));
+      linear_forward(a.ln1.data(), lw.Wqkv, nullptr, a.qkv.data(), N, C, 3 * C); }
+    { PROF_SCOPE(prof::kAttentionFwd, attention_flops(B, T, C));
+      attention_forward(a.qkv.data(), a.att_p.data(), a.att_out.data(), B, T, C, H); }
+    { PROF_SCOPE(prof::kLinearFwdOut, linear_flops(N, C, C));
+      linear_forward(a.att_out.data(), lw.Wo, nullptr, tmp_.data(), N, C, C); }
+    { PROF_SCOPE(prof::kResidualAdd);
+      add(a.x.data(), tmp_.data(), a.x_mid.data(), static_cast<size_t>(N) * C); }
 
     // feed-forward sub-block: x_out = x_mid + W2 · ReLU(W1 · LN2(x_mid) + b1) + b2
-    layernorm_forward(a.x_mid.data(), lw.ln2_g, lw.ln2_b, a.ln2.data(), a.ln2_mean.data(),
-                      a.ln2_rstd.data(), N, C);
-    linear_forward(a.ln2.data(), lw.W1, lw.b1, a.ff_pre.data(), N, C, F);
-    relu_forward(a.ff_pre.data(), a.ff_act.data(), static_cast<size_t>(N) * F);
-    linear_forward(a.ff_act.data(), lw.W2, lw.b2, tmp_.data(), N, F, C);
-    add(a.x_mid.data(), tmp_.data(), x_out, static_cast<size_t>(N) * C);
+    { PROF_SCOPE(prof::kLayerNormFwd);
+      layernorm_forward(a.x_mid.data(), lw.ln2_g, lw.ln2_b, a.ln2.data(), a.ln2_mean.data(),
+                        a.ln2_rstd.data(), N, C); }
+    { PROF_SCOPE(prof::kLinearFwdFf1, linear_flops(N, C, F));
+      linear_forward(a.ln2.data(), lw.W1, lw.b1, a.ff_pre.data(), N, C, F); }
+    { PROF_SCOPE(prof::kReluFwd);
+      relu_forward(a.ff_pre.data(), a.ff_act.data(), static_cast<size_t>(N) * F); }
+    { PROF_SCOPE(prof::kLinearFwdFf2, linear_flops(N, F, C));
+      linear_forward(a.ff_act.data(), lw.W2, lw.b2, tmp_.data(), N, F, C); }
+    { PROF_SCOPE(prof::kResidualAdd);
+      add(a.x_mid.data(), tmp_.data(), x_out, static_cast<size_t>(N) * C); }
   }
 
-  layernorm_forward(x_final_.data(), w.lnf_g, w.lnf_b, lnf_.data(), lnf_mean_.data(),
-                    lnf_rstd_.data(), N, C);
-  linear_forward(lnf_.data(), w.Wcls, w.bcls, logits_.data(), N, C, V);
+  { PROF_SCOPE(prof::kLayerNormFwd);
+    layernorm_forward(x_final_.data(), w.lnf_g, w.lnf_b, lnf_.data(), lnf_mean_.data(),
+                      lnf_rstd_.data(), N, C); }
+  { PROF_SCOPE(prof::kLinearFwdCls, linear_flops(N, C, V));
+    linear_forward(lnf_.data(), w.Wcls, w.bcls, logits_.data(), N, C, V); }
+  PROF_SCOPE(prof::kSoftmaxCeFwd);
   return softmax_cross_entropy(logits_.data(), bt.targets.data(), probs_.data(), N, V);
 }
 
@@ -138,12 +165,16 @@ void Model::backward(const Batch &bt) {
   const size_t NC = static_cast<size_t>(N) * C;
 
   // loss = mean over trained positions
-  softmax_cross_entropy_backward(probs_.data(), bt.targets.data(), 1.0f / bt.n_targets,
-                                 dlogits_.data(), N, V);
-  linear_backward(lnf_.data(), w.Wcls, dlogits_.data(), dln_.data(), g.Wcls, g.bcls, N, C, V);
-  std::fill(dx_.begin(), dx_.begin() + NC, 0.0f);
-  layernorm_backward_accum(x_final_.data(), w.lnf_g, lnf_mean_.data(), lnf_rstd_.data(),
-                           dln_.data(), dx_.data(), g.lnf_g, g.lnf_b, N, C);
+  { PROF_SCOPE(prof::kSoftmaxCeBwd);
+    softmax_cross_entropy_backward(probs_.data(), bt.targets.data(), 1.0f / bt.n_targets,
+                                   dlogits_.data(), N, V); }
+  { PROF_SCOPE(prof::kLinearBwdCls, 2 * linear_flops(N, C, V));
+    linear_backward(lnf_.data(), w.Wcls, dlogits_.data(), dln_.data(), g.Wcls, g.bcls,
+                    N, C, V); }
+  { PROF_SCOPE(prof::kLayerNormBwd);
+    std::fill(dx_.begin(), dx_.begin() + NC, 0.0f);
+    layernorm_backward_accum(x_final_.data(), w.lnf_g, lnf_mean_.data(), lnf_rstd_.data(),
+                             dln_.data(), dx_.data(), g.lnf_g, g.lnf_b, N, C); }
 
   // dx_ always holds the gradient of the residual stream at the current point.
   for (int l = d_.L - 1; l >= 0; --l) {
@@ -152,22 +183,33 @@ void Model::backward(const Batch &bt) {
     const LayerActs &a = acts_[l];
 
     // feed-forward sub-block (dx_ = d x_out  ->  d x_mid)
-    linear_backward(a.ff_act.data(), lw.W2, dx_.data(), dff_.data(), lg.W2, lg.b2, N, F, C);
-    relu_backward(a.ff_pre.data(), dff_.data(), dff_.data(), static_cast<size_t>(N) * F);
-    linear_backward(a.ln2.data(), lw.W1, dff_.data(), dln_.data(), lg.W1, lg.b1, N, C, F);
-    layernorm_backward_accum(a.x_mid.data(), lw.ln2_g, a.ln2_mean.data(), a.ln2_rstd.data(),
-                             dln_.data(), dx_.data(), lg.ln2_g, lg.ln2_b, N, C);
+    { PROF_SCOPE(prof::kLinearBwdFf2, 2 * linear_flops(N, F, C));
+      linear_backward(a.ff_act.data(), lw.W2, dx_.data(), dff_.data(), lg.W2, lg.b2,
+                      N, F, C); }
+    { PROF_SCOPE(prof::kReluBwd);
+      relu_backward(a.ff_pre.data(), dff_.data(), dff_.data(), static_cast<size_t>(N) * F); }
+    { PROF_SCOPE(prof::kLinearBwdFf1, 2 * linear_flops(N, C, F));
+      linear_backward(a.ln2.data(), lw.W1, dff_.data(), dln_.data(), lg.W1, lg.b1, N, C, F); }
+    { PROF_SCOPE(prof::kLayerNormBwd);
+      layernorm_backward_accum(a.x_mid.data(), lw.ln2_g, a.ln2_mean.data(), a.ln2_rstd.data(),
+                               dln_.data(), dx_.data(), lg.ln2_g, lg.ln2_b, N, C); }
 
     // attention sub-block (dx_ = d x_mid  ->  d x)
-    linear_backward(a.att_out.data(), lw.Wo, dx_.data(), datt_.data(), lg.Wo, nullptr, N, C, C);
-    attention_backward(a.qkv.data(), a.att_p.data(), datt_.data(), dqkv_.data(), ds_.data(),
-                       B, T, C, H);
-    linear_backward(a.ln1.data(), lw.Wqkv, dqkv_.data(), dln_.data(), lg.Wqkv, nullptr,
-                    N, C, 3 * C);
-    layernorm_backward_accum(a.x.data(), lw.ln1_g, a.ln1_mean.data(), a.ln1_rstd.data(),
-                             dln_.data(), dx_.data(), lg.ln1_g, lg.ln1_b, N, C);
+    { PROF_SCOPE(prof::kLinearBwdOut, 2 * linear_flops(N, C, C));
+      linear_backward(a.att_out.data(), lw.Wo, dx_.data(), datt_.data(), lg.Wo, nullptr,
+                      N, C, C); }
+    { PROF_SCOPE(prof::kAttentionBwd, 2 * attention_flops(B, T, C));
+      attention_backward(a.qkv.data(), a.att_p.data(), datt_.data(), dqkv_.data(), ds_.data(),
+                         B, T, C, H); }
+    { PROF_SCOPE(prof::kLinearBwdQkv, 2 * linear_flops(N, C, 3 * C));
+      linear_backward(a.ln1.data(), lw.Wqkv, dqkv_.data(), dln_.data(), lg.Wqkv, nullptr,
+                      N, C, 3 * C); }
+    { PROF_SCOPE(prof::kLayerNormBwd);
+      layernorm_backward_accum(a.x.data(), lw.ln1_g, a.ln1_mean.data(), a.ln1_rstd.data(),
+                               dln_.data(), dx_.data(), lg.ln1_g, lg.ln1_b, N, C); }
   }
 
+  PROF_SCOPE(prof::kEmbedBwd);
   embedding_backward(bt.tokens.data(), dx_.data(), g.E, g.P, B, T, C);
 }
 
