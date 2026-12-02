@@ -150,7 +150,7 @@ void add(const float *a, const float *b, float *y, size_t n) {
 }
 
 // ============================================================ attention
-
+// attend_one_queryはforced_evalのときは，forwardの並列の下にあるので，やらない方が良い．
 void attend_one_query(const float *q, const float *k, const float *v, size_t stride,
                       int n_keys, int Dh, float *p, float *out) {
   const float scale = 1.0f / std::sqrt(static_cast<float>(Dh));
@@ -179,6 +179,9 @@ void attention_forward(const float *qkv, float *p, float *out, int B, int T, int
   const int Dh = C / H;
   const size_t row = 3 * static_cast<size_t>(C);
   // PARALLEL: b, h, i (every query is independent)
+#ifdef PAR_ATTN
+#pragma omp parallel for collapse(3)
+#endif
   for (int b = 0; b < B; ++b)
     for (int h = 0; h < H; ++h)
       for (int i = 0; i < T; ++i) {
