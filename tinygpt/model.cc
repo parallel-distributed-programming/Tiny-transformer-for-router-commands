@@ -95,7 +95,8 @@ Model::Model(const ModelDims &dims, int seed) : params(dims), grads(dims), d_(di
   dff_.resize(N * F); dlogits_.resize(N * V); ds_.resize(att); tmp_.resize(N * C);
 
   g_x_.resize(C); g_h_.resize(C); g_qkv_.resize(3 * C); g_att_.resize(C);
-  g_tmp_.resize(C); g_ff_.resize(F); g_p_.resize(kMaxLen);
+  g_tmp_.resize(C); g_ff_.resize(F); 
+  g_p_.resize(kMaxLen * d_.H);
 }
 
 // ------------------------------------------------------------------ forward
@@ -248,9 +249,15 @@ void Model::decode_step(int token, int pos, KVCache *cache, float *logits) {
       std::copy(g_qkv_.begin() + 2 * C, g_qkv_.end(), Vc + static_cast<size_t>(pos) * C); }
     // one query against pos+1 keys: 4*Dh*(pos+1) FLOPs per head
     { PROF_SCOPE(prof::kAttentionFwd, 4.0 * C * (pos + 1));
-      for (int h = 0; h < H; ++h)  // PARALLEL: h
+      #ifdef PAR_ATTN
+      #pragma omp parallel for
+      #endif
+      for (int h = 0; h < H; ++h) { // PARALLEL: h
+      float* p_attr = g_p_.data() + h * kMaxLen;
         attend_one_query(g_qkv_.data() + h * Dh, K + h * Dh, Vc + h * Dh, C, pos + 1, Dh,
-                         g_p_.data(), g_att_.data() + h * Dh); }
+                         p_attr, g_att_.data() + h * Dh); 
+    }                  
+    }
     { PROF_SCOPE(prof::kLinearFwdOut, linear_flops(1, C, C));
       linear_forward(g_att_.data(), lw.Wo, nullptr, g_tmp_.data(), 1, C, C); }
     { PROF_SCOPE(prof::kResidualAdd);
