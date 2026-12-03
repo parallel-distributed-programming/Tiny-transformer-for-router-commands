@@ -43,9 +43,12 @@ void embedding_backward(const int *tokens, const float *dx, float *dE, float *dP
 void linear_forward(const float *x, const float *W, const float *b, float *y,
                     int N, int in, int out) {
   // PARALLEL: n and o (each y[n,o] is an independent dot product)
+  #ifdef PAR_LINEAR
+  #pragma omp parallel for collapse(2)
+  #endif
   for (int n = 0; n < N; ++n) {
-    const float *xr = x + static_cast<size_t>(n) * in;
     for (int o = 0; o < out; ++o) {
+      const float *xr = x + static_cast<size_t>(n) * in;
       const float *wr = W + static_cast<size_t>(o) * in;
       float s = b ? b[o] : 0.0f;
       for (int i = 0; i < in; ++i) s += wr[i] * xr[i];
@@ -57,6 +60,9 @@ void linear_forward(const float *x, const float *W, const float *b, float *y,
 void linear_backward(const float *x, const float *W, const float *dy, float *dx,
                      float *dW, float *db, int N, int in, int out) {
   // dx[n,:] = sum_o dy[n,o] * W[o,:]          PARALLEL: n
+  #ifdef PAR_LINEAR
+  #pragma omp parallel for
+  #endif
   for (int n = 0; n < N; ++n) {
     float *dxr = dx + static_cast<size_t>(n) * in;
     std::fill(dxr, dxr + in, 0.0f);
@@ -67,6 +73,9 @@ void linear_backward(const float *x, const float *W, const float *dy, float *dx,
     }
   }
   // dW[o,:] += sum_n dy[n,o] * x[n,:]          PARALLEL: o (REDUCTION over n)
+  #ifdef PAR_LINEAR
+  #pragma omp parallel for
+  #endif
   for (int o = 0; o < out; ++o) {
     float *dwr = dW + static_cast<size_t>(o) * in;
     float gb = 0.0f;
