@@ -1,0 +1,9 @@
+*.o
+tinygpt
+check
+*.bin
+run_job.sh.o*
+bench_job.sh.o*
+build/
+snapshots/
+weights/
