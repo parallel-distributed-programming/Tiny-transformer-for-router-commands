@@ -18,11 +18,12 @@ CXX       = clang++
 CXXFLAGS ?= -O3 -Wall -Wextra -std=c++17
 OMPFLAGS  = -fopenmp
 
-VARIANTS = serial linear attn linear_attn all
+VARIANTS = serial linear attn other linear_attn all
 
 FLAGS_serial      =
 FLAGS_linear      = $(OMPFLAGS) -DPAR_LINEAR
 FLAGS_attn        = $(OMPFLAGS) -DPAR_ATTN
+FLAGS_other       = $(OMPFLAGS) -DPAR_OTHER
 FLAGS_linear_attn = $(OMPFLAGS) -DPAR_LINEAR -DPAR_ATTN
 FLAGS_all         = $(OMPFLAGS) -DPAR_LINEAR -DPAR_ATTN -DPAR_OTHER
 
