@@ -99,13 +99,13 @@ inline void layernorm_forward_row(const float *x, const float *g, const float *b
                                   float *mean, float *rstd, int n, int C) {
   const float *xr = x + static_cast<size_t>(n) * C;
   float m = 0.0f;
-#ifdef PAR_OTHER
+#ifdef PAR_SIMD
 #pragma omp simd reduction(+:m)
 #endif
   for (int c = 0; c < C; ++c) m += xr[c];
   m /= C;
   float var = 0.0f;
-#ifdef PAR_OTHER
+#ifdef PAR_SIMD
 #pragma omp simd reduction(+:var)
 #endif
   for (int c = 0; c < C; ++c) var += (xr[c] - m) * (xr[c] - m);
@@ -113,7 +113,7 @@ inline void layernorm_forward_row(const float *x, const float *g, const float *b
   const float r = 1.0f / std::sqrt(var + kLnEps);
   mean[n] = m;
   rstd[n] = r;
-#ifdef PAR_OTHER
+#ifdef PAR_SIMD
 #pragma omp simd
 #endif
   for (int c = 0; c < C; ++c) y[idx(n, C, c)] = (xr[c] - m) * r * g[c] + b[c];
@@ -149,7 +149,7 @@ void layernorm_backward_accum(const float *x, const float *g, const float *mean,
     const float *xr = x + static_cast<size_t>(n) * C;
     const float *dyr = dy + static_cast<size_t>(n) * C;
     float sum_dxhat = 0.0f, sum_dxhat_xhat = 0.0f;
-#ifdef PAR_OTHER
+#ifdef PAR_SIMD
 #pragma omp simd reduction(+:sum_dxhat, sum_dxhat_xhat)
 #endif
     for (int c = 0; c < C; ++c) {
@@ -158,7 +158,7 @@ void layernorm_backward_accum(const float *x, const float *g, const float *mean,
       sum_dxhat += dxhat;
       sum_dxhat_xhat += dxhat * xhat;
     }
-#ifdef PAR_OTHER
+#ifdef PAR_SIMD
 #pragma omp simd
 #endif
     for (int c = 0; c < C; ++c) {
@@ -173,7 +173,7 @@ void layernorm_backward_accum(const float *x, const float *g, const float *mean,
   // dg[c] += sum_n dy * xhat, db[c] += sum_n dy     PARALLEL: c (REDUCTION over n)
   for (int c = 0; c < C; ++c) {
     float sg = 0.0f, sb = 0.0f;
-#ifdef PAR_OTHER
+#ifdef PAR_SIMD
 #pragma omp simd reduction(+:sg, sb)
 #endif
     for (int n = 0; n < N; ++n) {

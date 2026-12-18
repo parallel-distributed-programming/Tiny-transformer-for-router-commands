@@ -18,14 +18,19 @@ CXX       = clang++
 CXXFLAGS ?= -O3 -Wall -Wextra -std=c++17
 OMPFLAGS  = -fopenmp
 
-VARIANTS = serial linear attn other linear_attn all
+VARIANTS = serial linear attn other linear_attn all all_simd
 
+# PAR_SIMD turns on the "omp simd" reductions in layernorm. They change the
+# order of float sums, which is enough to change the training trajectory
+# (final train loss 1.2e-4 -> 2.7e-2, exact match 600/600 -> 20/600 at
+# lr 0.3), so "all" leaves them off and "all_simd" is kept as an experiment.
 FLAGS_serial      =
 FLAGS_linear      = $(OMPFLAGS) -DPAR_LINEAR
 FLAGS_attn        = $(OMPFLAGS) -DPAR_ATTN
 FLAGS_other       = $(OMPFLAGS) -DPAR_OTHER
 FLAGS_linear_attn = $(OMPFLAGS) -DPAR_LINEAR -DPAR_ATTN
 FLAGS_all         = $(OMPFLAGS) -DPAR_LINEAR -DPAR_ATTN -DPAR_OTHER
+FLAGS_all_simd    = $(FLAGS_all) -DPAR_SIMD
 
 SRCS    = config.cc data.cc ops.cc model.cc optimizer.cc evaluate.cc prof.cc
 HEADERS = config.h data.h ops.h model.h optimizer.h evaluate.h prof.h
