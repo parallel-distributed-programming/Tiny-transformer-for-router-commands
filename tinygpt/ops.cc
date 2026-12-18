@@ -94,6 +94,7 @@ void linear_backward(const float *x, const float *W, const float *dy, float *dx,
 
 namespace {
 // One row n of layernorm_forward.
+// simd化も入れている．
 inline void layernorm_forward_row(const float *x, const float *g, const float *b, float *y,
                                   float *mean, float *rstd, int n, int C) {
   const float *xr = x + static_cast<size_t>(n) * C;
@@ -142,7 +143,7 @@ void layernorm_backward_accum(const float *x, const float *g, const float *mean,
   // PARALLEL: n (REDUCTION over c inside a row)
   // 一部simd化も入れている
 #ifdef PAR_OTHER
-#pragma omp parallel for schedule(static) if(N >= 2 && static_cast<size_t>(N) * C >= 100000)
+#pragma omp parallel for schedule(static)
 #endif
   for (int n = 0; n < N; ++n) {
     const float *xr = x + static_cast<size_t>(n) * C;
@@ -167,7 +168,7 @@ void layernorm_backward_accum(const float *x, const float *g, const float *mean,
     }
   }
 #ifdef PAR_OTHER
-#pragma omp parallel for schedule(static) if(N >= 2 && static_cast<size_t>(N) * C >= 100000)
+#pragma omp parallel for schedule(static)
 #endif
   // dg[c] += sum_n dy * xhat, db[c] += sum_n dy     PARALLEL: c (REDUCTION over n)
   for (int c = 0; c < C; ++c) {
