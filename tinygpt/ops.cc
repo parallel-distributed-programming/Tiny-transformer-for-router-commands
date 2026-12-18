@@ -6,9 +6,7 @@
 namespace {
 constexpr float kLnEps = 1e-5f;
 inline size_t idx(size_t row, size_t cols, size_t col) { return row * cols + col; }
-#ifdef PAR_OTHER
 constexpr size_t kElementThreshold = 50000; //要素数が小さすぎるとスレッドの展開のオーバーヘッドの方が大きくなるためその対策
-#endif
 }  // namespace
 
 // ============================================================ embedding
@@ -150,27 +148,42 @@ void layernorm_backward_accum(const float *x, const float *g, const float *mean,
 // ============================================================ elementwise
 
 void relu_forward(const float *x, float *y, size_t n) {
+  if(n >= kElementThreshold){ //1スレッドでも並列化を試みようとするとオーバヘッドが発生するため普通のifで分岐
 #ifdef PAR_OTHER
-#pragma omp parallel for if(n>=kElementThreshold)
+#pragma omp parallel for
 #endif
-  for (size_t i = 0; i < n; ++i) y[i] = x[i] > 0.0f ? x[i] : 0.0f;  // PARALLEL: i
+    for (size_t i = 0; i < n; ++i) y[i] = x[i] > 0.0f ? x[i] : 0.0f;  // PARALLEL: i
+  } else {
+    for (size_t i = 0; i < n; ++i) y[i] = x[i] > 0.0f ? x[i] : 0.0f;
+  }
 }
 
 void relu_backward(const float *x, const float *dy, float *dx, size_t n) {
+  if(n >= kElementThreshold){
 #ifdef PAR_OTHER
-#pragma omp parallel for if(n>=kElementThreshold)
+#pragma omp parallel for
 #endif
-  for (size_t i = 0; i < n; ++i){
-    float gradient = dy[i]; //simdのため読み出す 155ms→13.6ms(ログインノード上で)
-    dx[i] = x[i] > 0.0f ? gradient : 0.0f;
-  } // PARALLEL: i
+    for (size_t i = 0; i < n; ++i){
+      float gradient = dy[i]; //simdのため読み出す 155ms→13.6ms(ログインノード上で)
+      dx[i] = x[i] > 0.0f ? gradient : 0.0f;
+    } // PARALLEL: i
+  } else {
+    for (size_t i = 0; i < n; ++i){
+      float gradient = dy[i];
+      dx[i] = x[i] > 0.0f ? gradient : 0.0f;
+    } 
+  }
 }
 
 void add(const float *a, const float *b, float *y, size_t n) {
+  if(n >= kElementThreshold){
 #ifdef PAR_OTHER
-#pragma omp parallel for if(n >= kElementThreshold)
+#pragma omp parallel for
 #endif
-  for (size_t i = 0; i < n; ++i) y[i] = a[i] + b[i];  // PARALLEL: i
+    for (size_t i = 0; i < n; ++i) y[i] = a[i] + b[i];  // PARALLEL: i
+  } else {
+    for (size_t i = 0; i < n; ++i) y[i] = a[i] + b[i];
+  }
 }
 
 // ============================================================ attention
