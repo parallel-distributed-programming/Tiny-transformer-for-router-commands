@@ -92,21 +92,45 @@ void linear_backward(const float *x, const float *W, const float *dy, float *dx,
 
 // ============================================================ layernorm
 
+namespace {
+// One row n of layernorm_forward.
+inline void layernorm_forward_row(const float *x, const float *g, const float *b, float *y,
+                                  float *mean, float *rstd, int n, int C) {
+  const float *xr = x + static_cast<size_t>(n) * C;
+  float m = 0.0f;
+#ifdef PAR_OTHER
+#pragma omp simd reduction(+:m)
+#endif
+  for (int c = 0; c < C; ++c) m += xr[c];
+  m /= C;
+  float var = 0.0f;
+#ifdef PAR_OTHER
+#pragma omp simd reduction(+:var)
+#endif
+  for (int c = 0; c < C; ++c) var += (xr[c] - m) * (xr[c] - m);
+  var /= C;
+  const float r = 1.0f / std::sqrt(var + kLnEps);
+  mean[n] = m;
+  rstd[n] = r;
+#ifdef PAR_OTHER
+#pragma omp simd
+#endif
+  for (int c = 0; c < C; ++c) y[idx(n, C, c)] = (xr[c] - m) * r * g[c] + b[c];
+}
+}  // namespace
+
 void layernorm_forward(const float *x, const float *g, const float *b, float *y,
                        float *mean, float *rstd, int N, int C) {
   // PARALLEL: n (REDUCTION over c inside a row)
-  for (int n = 0; n < N; ++n) {
-    const float *xr = x + static_cast<size_t>(n) * C;
-    float m = 0.0f;
-    for (int c = 0; c < C; ++c) m += xr[c];
-    m /= C;
-    float var = 0.0f;
-    for (int c = 0; c < C; ++c) var += (xr[c] - m) * (xr[c] - m);
-    var /= C;
-    const float r = 1.0f / std::sqrt(var + kLnEps);
-    mean[n] = m;
-    rstd[n] = r;
-    for (int c = 0; c < C; ++c) y[idx(n, C, c)] = (xr[c] - m) * r * g[c] + b[c];
+  // decode_step calls this with N = 1 for every token: a plain C++ branch keeps
+  // those small calls out of the OpenMP runtime (same as relu / add).
+  if (static_cast<size_t>(N) * C >= kElementThreshold) {
+#ifdef PAR_OTHER
+#pragma omp parallel for schedule(static)
+#endif
+    for (int n = 0; n < N; ++n) layernorm_forward_row(x, g, b, y, mean, rstd, n, C);
+  } else {
+    for (int n = 0; n < N; ++n) layernorm_forward_row(x, g, b, y, mean, rstd, n, C);
   }
 }
 
@@ -116,25 +140,41 @@ void layernorm_backward_accum(const float *x, const float *g, const float *mean,
   // With xhat = (x - mean) * rstd and dxhat = dy * g:
   //   dx = rstd * (dxhat - mean(dxhat) - xhat * mean(dxhat * xhat))
   // PARALLEL: n (REDUCTION over c inside a row)
+  // 一部simd化も入れている
+#ifdef PAR_OTHER
+#pragma omp parallel for schedule(static) if(N >= 2 && static_cast<size_t>(N) * C >= 100000)
+#endif
   for (int n = 0; n < N; ++n) {
     const float *xr = x + static_cast<size_t>(n) * C;
     const float *dyr = dy + static_cast<size_t>(n) * C;
     float sum_dxhat = 0.0f, sum_dxhat_xhat = 0.0f;
+#ifdef PAR_OTHER
+#pragma omp simd reduction(+:sum_dxhat, sum_dxhat_xhat)
+#endif
     for (int c = 0; c < C; ++c) {
       const float xhat = (xr[c] - mean[n]) * rstd[n];
       const float dxhat = dyr[c] * g[c];
       sum_dxhat += dxhat;
       sum_dxhat_xhat += dxhat * xhat;
     }
+#ifdef PAR_OTHER
+#pragma omp simd
+#endif
     for (int c = 0; c < C; ++c) {
       const float xhat = (xr[c] - mean[n]) * rstd[n];
       const float dxhat = dyr[c] * g[c];
       dx[idx(n, C, c)] += rstd[n] * (dxhat - sum_dxhat / C - xhat * sum_dxhat_xhat / C);
     }
   }
+#ifdef PAR_OTHER
+#pragma omp parallel for schedule(static) if(N >= 2 && static_cast<size_t>(N) * C >= 100000)
+#endif
   // dg[c] += sum_n dy * xhat, db[c] += sum_n dy     PARALLEL: c (REDUCTION over n)
   for (int c = 0; c < C; ++c) {
     float sg = 0.0f, sb = 0.0f;
+#ifdef PAR_OTHER
+#pragma omp simd reduction(+:sg, sb)
+#endif
     for (int n = 0; n < N; ++n) {
       const float xhat = (x[idx(n, C, c)] - mean[n]) * rstd[n];
       sg += dy[idx(n, C, c)] * xhat;
