@@ -212,6 +212,9 @@ void attention_backward(const float *qkv, const float *p, const float *dout, flo
   // PARALLEL: b, h. Inside, the three passes are ordered so that each pass
   // writes disjoint rows (no atomics needed): pass 1 and 2 by query i,
   // pass 3 by key j.
+#ifdef PAR_ATTN
+#pragma omp parallel for collapse(2)
+#endif
   for (int b = 0; b < B; ++b)
     for (int h = 0; h < H; ++h) {
       const float *base = qkv + static_cast<size_t>(b) * T * row;
