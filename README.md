@@ -4,6 +4,11 @@ Team 5A project for the **[Parallel and Distributed Programming-Kenjiro Taura](h
 parallelize the existing C++17 implementation and measure the speedup while
 preserving its model, inputs, training procedure, and evaluation protocol.
 
+This README describes the original Wi-Fi-settings task (`--task wifi`,
+the default). A second task, a network connectivity/routing/ACL command
+task (`--task net`, Option 2 of the Team 21 next-step spec), is available
+in the same binary — see [`docs/option2-net-task.md`](docs/option2-net-task.md).
+
 ## Task and data
 
 The program generates all examples internally. The command syntax is a teaching

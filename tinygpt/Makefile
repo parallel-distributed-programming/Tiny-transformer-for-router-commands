@@ -26,8 +26,8 @@ FLAGS_attn        = $(OMPFLAGS) -DPAR_ATTN
 FLAGS_linear_attn = $(OMPFLAGS) -DPAR_LINEAR -DPAR_ATTN
 FLAGS_all         = $(OMPFLAGS) -DPAR_LINEAR -DPAR_ATTN -DPAR_OTHER
 
-SRCS    = config.cc data.cc ops.cc model.cc optimizer.cc evaluate.cc prof.cc
-HEADERS = config.h data.h ops.h model.h optimizer.h evaluate.h prof.h
+SRCS    = config.cc data.cc ops.cc model.cc optimizer.cc evaluate.cc prof.cc net_task.cc net_eval.cc
+HEADERS = config.h data.h ops.h model.h optimizer.h evaluate.h prof.h net_task.h net_eval.h
 
 all: $(foreach v,$(VARIANTS),build/$(v)/tinygpt build/$(v)/check) tinygpt check
 
