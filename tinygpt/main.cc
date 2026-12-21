@@ -13,10 +13,14 @@
 #include <omp.h>
 #endif
 
+#include <fstream>
+
 #include "config.h"
 #include "data.h"
 #include "evaluate.h"
 #include "model.h"
+#include "net_eval.h"
+#include "net_task.h"
 #include "optimizer.h"
 #include "prof.h"
 
@@ -104,23 +108,8 @@ void train(const Config &cfg, Model *model, const std::vector<Example> &train_se
   prof::report(std::cout, "train", sec);
 }
 
-}  // namespace
-
-int main(int argc, char **argv) {
-  Config cfg;
-  if (!parse_args(argc, argv, &cfg)) {
-    print_usage(argv[0]);
-    return 1;
-  }
-  std::cout << std::fixed << std::setprecision(4);
-  print_config(cfg);
-  std::cout << "compiler=" << __VERSION__ << "\n";
-#ifdef _OPENMP
-  std::cout << "build_variant=" << BUILD_VARIANT << " openmp=1 omp_max_threads="
-            << omp_get_max_threads() << "\n";
-#else
-  std::cout << "build_variant=" << BUILD_VARIANT << " openmp=0 omp_max_threads=1\n";
-#endif
+// --task wifi: unchanged from the original app.cc/tinygpt behavior.
+int run_wifi(const Config &cfg) {
   const auto t_all = Clock::now();
 
   const std::vector<Sample> train_samples = make_dataset(cfg.train_samples, cfg.seed, false);
@@ -181,4 +170,129 @@ int main(int argc, char **argv) {
   std::cout << "inference_time_ms=" << seconds_since(t_inf) * 1000.0 << "\n"
             << "total_time_ms=" << seconds_since(t_all) * 1000.0 << "\n";
   return 0;
+}
+
+// --task net: Option 2 (connectivity / routing / ACL). See
+// docs/option2-net-task.md for the dataset, split and metric design.
+int run_net(const Config &cfg) {
+  net_task::NetDataset ds = net_task::make_net_dataset(
+      cfg.seed, cfg.train_samples, cfg.net_val_samples, cfg.test_samples,
+      cfg.net_unseen_test_i_samples, cfg.net_unseen_test_ii_samples);
+  std::cout << "net_split_sizes: train=" << ds.train.size() << " val=" << ds.val.size()
+            << " seen_test=" << ds.seen_test.size() << " unseen_test_i=" << ds.unseen_test_i.size()
+            << " unseen_test_ii=" << ds.unseen_test_ii.size() << "\n";
+
+  if (cfg.check_data) {
+    const net_task::CheckReport report = net_task::check_dataset(ds);
+    net_task::print_report(std::cout, report);
+    return report.ok ? 0 : 1;
+  }
+  if (!cfg.dump_data.empty()) {
+    net_task::dump_dataset(ds, cfg.dump_data);
+    std::cout << "wrote " << cfg.dump_data << "\n";
+    return 0;
+  }
+
+  const auto t_all = Clock::now();
+  const Vocab vocab = build_fixed_vocab();
+  const std::vector<Example> train_set = encode_dataset(ds.train, vocab);
+
+  const ModelDims dims{vocab.size(), cfg.d_model, cfg.n_head, cfg.d_ff, cfg.n_layer, cfg.batch};
+  Model model(dims, cfg.seed + 7);
+  std::cout << "vocab_size=" << vocab.size() << " parameters=" << model.params.size() << "\n";
+
+  try {
+    if (cfg.load_weights.empty()) {
+      train(cfg, &model, train_set);
+      if (!cfg.save_weights.empty()) {
+        model.save(cfg.save_weights, vocab);
+        std::cout << "saved weights to " << cfg.save_weights << "\n";
+      }
+    } else {
+      model.load(cfg.load_weights, vocab);  // inference only: no training
+      std::cout << "loaded weights from " << cfg.load_weights << " (training skipped)\n";
+    }
+  } catch (const std::exception &e) {
+    std::cerr << "error: " << e.what() << "\n";
+    return 1;
+  }
+
+  // ---- inference: teacher-forced evaluation (on Seen-Test) ----
+  const auto t_inf = Clock::now();
+  const std::vector<Example> seen_test_set = encode_dataset(ds.seen_test, vocab);
+  auto t0 = Clock::now();
+  const LossStats st = teacher_forced_eval(&model, seen_test_set, cfg.batch);
+  const double eval_sec = seconds_since(t0);
+  std::cout << "test_command_teacher_forced_loss=" << sci(st.loss_sum / st.n_targets) << "\n"
+            << "test_command_next_char_accuracy="
+            << static_cast<double>(st.n_correct) / st.n_targets << "\n"
+            << "teacher_forced_eval_time_ms=" << eval_sec * 1000.0 << "\n";
+
+  // ---- extended evaluation: exact match, command-set F1, grammar validity,
+  // broken down by category and command count, for every split ----
+  std::ofstream preds_file;
+  std::ostream *preds = nullptr;
+  if (!cfg.dump_preds.empty()) {
+    preds_file.open(cfg.dump_preds);
+    if (!preds_file) throw std::runtime_error("cannot open " + cfg.dump_preds + " for writing");
+    preds_file << "split\tcategory\tcmd_count\tintent\ttarget\tprediction\texact\tf1\tgrammar_ok\n";
+    preds = &preds_file;
+  }
+
+  const struct { const char *name; const std::vector<Sample> *samples; } kEvalSplits[] = {
+      {"val", &ds.val},
+      {"seen_test", &ds.seen_test},
+      {"unseen_test_i", &ds.unseen_test_i},
+      {"unseen_test_ii", &ds.unseen_test_ii},
+  };
+  t0 = Clock::now();
+  bool printed_examples = false;
+  for (const auto &sp : kEvalSplits) {
+    const int n_eval = std::min(cfg.eval_exact_n, static_cast<int>(sp.samples->size()));
+    const std::vector<Sample> subset(sp.samples->begin(), sp.samples->begin() + n_eval);
+    const net_eval::SplitReport rep =
+        net_eval::evaluate_generation(&model, subset, vocab, sp.name, 220, preds);
+    net_eval::print_report(std::cout, rep);
+    if (!printed_examples && !subset.empty()) {
+      printed_examples = true;
+      for (int i = 0; i < std::min<int>(3, static_cast<int>(subset.size())); ++i) {
+        const std::string pred = greedy_generate(&model, subset[i], vocab, 220);
+        std::cout << "example_intent=" << subset[i].intent
+                  << "\nexample_expected=" << subset[i].command << "\nexample_generated=" << pred
+                  << "\n";
+      }
+    }
+  }
+  const double gen_sec = seconds_since(t0);
+  std::cout << "generation_time_ms=" << gen_sec * 1000.0 << "\n"
+            << "inference_time_ms=" << seconds_since(t_inf) * 1000.0 << "\n"
+            << "total_time_ms=" << seconds_since(t_all) * 1000.0 << "\n";
+  if (preds) std::cout << "wrote " << cfg.dump_preds << "\n";
+  return 0;
+}
+
+}  // namespace
+
+int main(int argc, char **argv) {
+  Config cfg;
+  if (!parse_args(argc, argv, &cfg)) {
+    print_usage(argv[0]);
+    return 1;
+  }
+  std::cout << std::fixed << std::setprecision(4);
+  print_config(cfg);
+  std::cout << "compiler=" << __VERSION__ << "\n";
+#ifdef _OPENMP
+  std::cout << "build_variant=" << BUILD_VARIANT << " openmp=1 omp_max_threads="
+            << omp_get_max_threads() << "\n";
+#else
+  std::cout << "build_variant=" << BUILD_VARIANT << " openmp=0 omp_max_threads=1\n";
+#endif
+
+  try {
+    return cfg.task == "net" ? run_net(cfg) : run_wifi(cfg);
+  } catch (const std::exception &e) {
+    std::cerr << "error: " << e.what() << "\n";
+    return 1;
+  }
 }
