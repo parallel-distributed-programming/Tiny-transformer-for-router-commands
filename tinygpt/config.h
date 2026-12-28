@@ -4,10 +4,24 @@
 #include <string>
 
 struct Config {
-  // ---- data (same meaning as app.cc) ----
+  // ---- task ----
+  std::string task = "wifi";  // "wifi" (original router settings) or "net" (Option 2)
+
+  // ---- data (same meaning as app.cc for --task wifi) ----
   int train_samples = 12000;  // training lines drawn (with replacement) from 460 settings
   int test_samples = 600;     // test lines drawn from the 116 held-out settings
   int eval_exact_n = 600;     // test lines used for greedy generation (exact match)
+
+  // ---- --task net only: sizes of the splits not covered above ----
+  int net_val_samples = 1000;          // held out from the train distribution
+  int net_unseen_test_i_samples = 600;  // train rule combos, unseen phrasing
+  int net_unseen_test_ii_samples = 600; // test rule combos, unseen phrasing
+  // (test_samples/eval_exact_n above are reused as the Seen-Test split size)
+
+  // ---- --task net only: data inspection / verification, then exit ----
+  std::string dump_data;  // write the generated net dataset (all splits) to this TSV file
+  bool check_data = false;  // run the leak/grammar/max-length checks on the net dataset
+  std::string dump_preds;   // write generated predictions vs. targets to this file
 
   // ---- training ----
   int steps = 12000;          // number of training lines (one line = one step, as in app.cc)

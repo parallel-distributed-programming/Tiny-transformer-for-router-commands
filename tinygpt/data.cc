@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <random>
+#include <stdexcept>
 
 namespace {
 
@@ -81,12 +82,29 @@ Vocab build_vocab(const std::vector<Sample> &samples) {
   return v;
 }
 
+Vocab build_fixed_vocab() {
+  Vocab v;
+  v.strict = true;
+  v.id_to_char.push_back('\0');  // padding, id 0
+  v.id_to_char.push_back('\n');
+  for (char c = 32; c <= 126; ++c) v.id_to_char.push_back(c);
+  for (int id = 0; id < static_cast<int>(v.id_to_char.size()); ++id)
+    v.char_to_id[v.id_to_char[id]] = id;
+  return v;
+}
+
 std::vector<int> encode(const std::string &s, const Vocab &v) {
   std::vector<int> ids;
   ids.reserve(s.size());
   for (char c : s) {
     auto it = v.char_to_id.find(c);
-    if (it != v.char_to_id.end()) ids.push_back(it->second);
+    if (it != v.char_to_id.end()) {
+      ids.push_back(it->second);
+    } else if (v.strict) {
+      throw std::runtime_error("encode: character 0x" +
+                                std::to_string(static_cast<unsigned char>(c)) +
+                                " is outside the vocabulary");
+    }
   }
   return ids;
 }
