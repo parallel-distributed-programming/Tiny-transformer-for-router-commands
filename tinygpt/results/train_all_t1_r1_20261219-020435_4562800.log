@@ -1,0 +1,174 @@
+# label=train_all
+# threads=1 rep=1
+# date=2026-12-19T02:04:35+09:00
+# host=mg1097
+# bin=snapshots/train_all_20261219-020424_f8ebee3 md5=8e3acb9053e3
+# git_commit=f8ebee3 uncommitted_files=0
+# cxx=clang version 24.0.0git (https://github.com/llvm/llvm-project.git be2daae3ae9924c4dab15213ca70401b84a4d5af)
+# nproc=18 omp_num_threads=1 omp_proc_bind=close omp_places=cores
+# args=
+# lscpu: Architecture:                            aarch64
+# lscpu: CPU op-mode(s):                          64-bit
+# lscpu: Byte Order:                              Little Endian
+# lscpu: CPU(s):                                  72
+# lscpu: On-line CPU(s) list:                     0-71
+# lscpu: Vendor ID:                               ARM
+# lscpu: Model name:                              Neoverse-V2
+# lscpu: Model:                                   0
+# lscpu: Thread(s) per core:                      1
+# lscpu: Core(s) per socket:                      72
+# lscpu: Socket(s):                               1
+# lscpu: Stepping:                                r0p0
+# lscpu: Frequency boost:                         disabled
+# lscpu: CPU(s) scaling MHz:                      100%
+# lscpu: CPU max MHz:                             3366.0000
+# lscpu: CPU min MHz:                             81.0000
+# lscpu: BogoMIPS:                                2000.00
+# lscpu: Flags:                                   fp asimd evtstrm aes pmull sha1 sha2 crc32 atomics fphp asimdhp cpuid asimdrdm jscvt fcma lrcpc dcpop sha3 sm3 sm4 asimddp sha512 sve asimdfhm dit uscat ilrcpc flagm sb dcpodp sve2 sveaes svepmull svebitperm svesha3 svesm4 flagm2 frint svei8mm svebf16 i8mm bf16 dgh
+# lscpu: L1d cache:                               4.5 MiB (72 instances)
+# lscpu: L1i cache:                               4.5 MiB (72 instances)
+# lscpu: L2 cache:                                72 MiB (72 instances)
+# lscpu: L3 cache:                                114 MiB (1 instance)
+# lscpu: NUMA node(s):                            9
+# lscpu: NUMA node0 CPU(s):                       0-71
+# lscpu: NUMA node1 CPU(s):                       
+# lscpu: NUMA node2 CPU(s):                       
+# lscpu: NUMA node3 CPU(s):                       
+# lscpu: NUMA node4 CPU(s):                       
+# lscpu: NUMA node5 CPU(s):                       
+# lscpu: NUMA node6 CPU(s):                       
+# lscpu: NUMA node7 CPU(s):                       
+# lscpu: NUMA node8 CPU(s):                       
+# lscpu: Vulnerability Gather data sampling:      Not affected
+# lscpu: Vulnerability Indirect target selection: Not affected
+# lscpu: Vulnerability Itlb multihit:             Not affected
+# lscpu: Vulnerability L1tf:                      Not affected
+# lscpu: Vulnerability Mds:                       Not affected
+# lscpu: Vulnerability Meltdown:                  Not affected
+# lscpu: Vulnerability Mmio stale data:           Not affected
+# lscpu: Vulnerability Old microcode:             Not affected
+# lscpu: Vulnerability Reg file data sampling:    Not affected
+# lscpu: Vulnerability Retbleed:                  Not affected
+# lscpu: Vulnerability Spec rstack overflow:      Not affected
+# lscpu: Vulnerability Spec store bypass:         Mitigation; Speculative Store Bypass disabled via prctl
+# lscpu: Vulnerability Spectre v1:                Mitigation; __user pointer sanitization
+# lscpu: Vulnerability Spectre v2:                Mitigation; CSV2, BHB
+# lscpu: Vulnerability Srbds:                     Not affected
+# lscpu: Vulnerability Tsa:                       Not affected
+# lscpu: Vulnerability Tsx async abort:           Not affected
+# lscpu: Vulnerability Vmscape:                   Not affected
+Model=TinyGPT(causal, pre-LN) n_layer=2 n_head=4 d_model=64 d_ff=256
+steps=12000 batch=8 lr=0.3000 momentum=0.9000 warmup=100 cosine=1 clip_norm=5.0000 train_samples=12000 test_samples=600 eval_exact_n=600 seed=42
+compiler=Clang 24.0.0git (https://github.com/llvm/llvm-project.git be2daae3ae9924c4dab15213ca70401b84a4d5af)
+build_variant=all openmp=1 omp_max_threads=1
+vocab_size=45 parameters=121773
+step 1000 avg_train_loss=7.4811e-01 lr=0.2950 time_s=21.1208
+step 2000 avg_train_loss=1.0555e-01 lr=0.2801 time_s=42.2379
+step 3000 avg_train_loss=3.8854e-02 lr=0.2563 time_s=63.3956
+step 4000 avg_train_loss=1.6512e-02 lr=0.2253 time_s=84.5307
+step 5000 avg_train_loss=2.7939e-03 lr=0.1891 time_s=105.7153
+step 6000 avg_train_loss=7.6699e-04 lr=0.1503 time_s=126.8792
+step 7000 avg_train_loss=1.8927e-04 lr=0.1115 time_s=147.9491
+step 8000 avg_train_loss=1.5040e-04 lr=0.0753 time_s=169.1568
+step 9000 avg_train_loss=1.3218e-04 lr=0.0442 time_s=190.3090
+step 10000 avg_train_loss=1.2538e-04 lr=0.0203 time_s=211.3479
+step 11000 avg_train_loss=1.2851e-04 lr=0.0052 time_s=232.3167
+step 12000 avg_train_loss=1.2226e-04 lr=0.0000 time_s=253.2697
+training_time_ms=253269.8109
+weight_updates=1500 clipped_updates=0
+training_characters_per_second=6653.8329
+training_ms_per_update=168.8465
+profile[train] section=embedding_fwd group=embedding phase=forward calls=1500 time_ms=18.235 share=0.0001
+profile[train] section=layernorm_fwd group=layernorm phase=forward calls=7500 time_ms=1364.643 share=0.0054
+profile[train] section=linear_fwd_qkv group=linear phase=forward calls=3000 time_ms=24427.836 share=0.0964 gflops=6.1522
+profile[train] section=attention_fwd group=attention phase=forward calls=3000 time_ms=32914.916 share=0.1300 gflops=6.0831
+profile[train] section=linear_fwd_out group=linear phase=forward calls=3000 time_ms=8028.128 share=0.0317 gflops=6.2400
+profile[train] section=residual_add group=elementwise phase=forward calls=6000 time_ms=179.600 share=0.0007
+profile[train] section=linear_fwd_ff1 group=linear phase=forward calls=3000 time_ms=32369.042 share=0.1278 gflops=6.1905
+profile[train] section=relu_fwd group=elementwise phase=forward calls=3000 time_ms=243.336 share=0.0010
+profile[train] section=linear_fwd_ff2 group=linear phase=forward calls=3000 time_ms=52560.929 share=0.2075 gflops=3.8124
+profile[train] section=linear_fwd_cls group=linear phase=forward calls=1500 time_ms=2880.539 share=0.0114 gflops=6.1140
+profile[train] section=softmax_ce_fwd group=loss phase=forward calls=1500 time_ms=312.825 share=0.0012
+profile[train] section=softmax_ce_bwd group=loss phase=backward calls=1500 time_ms=50.492 share=0.0002
+profile[train] section=linear_bwd_cls group=linear phase=backward calls=1500 time_ms=1595.357 share=0.0063 gflops=22.0786
+profile[train] section=layernorm_bwd group=layernorm phase=backward calls=7500 time_ms=2454.381 share=0.0097
+profile[train] section=linear_bwd_ff2 group=linear phase=backward calls=3000 time_ms=15454.805 share=0.0610 gflops=25.9313
+profile[train] section=relu_bwd group=elementwise phase=backward calls=3000 time_ms=322.067 share=0.0013
+profile[train] section=linear_bwd_ff1 group=linear phase=backward calls=3000 time_ms=18791.883 share=0.0742 gflops=21.3264
+profile[train] section=linear_bwd_out group=linear phase=backward calls=3000 time_ms=4558.413 share=0.0180 gflops=21.9793
+profile[train] section=attention_bwd group=attention phase=backward calls=3000 time_ms=40719.223 share=0.1608 gflops=9.8345
+profile[train] section=linear_bwd_qkv group=linear phase=backward calls=3000 time_ms=13777.294 share=0.0544 gflops=21.8165
+profile[train] section=embedding_bwd group=embedding phase=backward calls=1500 time_ms=44.567 share=0.0002
+profile[train] section=make_batch group=batch phase=step calls=1500 time_ms=18.960 share=0.0001
+profile[train] section=zero_grad group=optimizer phase=step calls=1500 time_ms=4.978 share=0.0000
+profile[train] section=grad_norm_clip group=optimizer phase=step calls=1500 time_ms=115.701 share=0.0005
+profile[train] section=sgd_step group=optimizer phase=step calls=1500 time_ms=53.331 share=0.0002
+profile[train] group=embedding time_ms=62.802 share=0.0002
+profile[train] group=layernorm time_ms=3819.024 share=0.0151
+profile[train] group=linear time_ms=174444.226 share=0.6888 gflops=10.6410
+profile[train] group=attention time_ms=73634.139 share=0.2907 gflops=8.1576
+profile[train] group=elementwise time_ms=745.002 share=0.0029
+profile[train] group=loss time_ms=363.317 share=0.0014
+profile[train] group=batch time_ms=18.960 share=0.0001
+profile[train] group=optimizer time_ms=174.009 share=0.0007
+profile[train] phase=forward time_ms=155300.029 share=0.6132
+profile[train] phase=backward time_ms=97768.482 share=0.3860
+profile[train] phase=step time_ms=192.969 share=0.0008
+profile[train] unaccounted time_ms=8.332 share=0.0000
+test_command_teacher_forced_loss=1.1068e-04
+test_command_next_char_accuracy=1.0000
+teacher_forced_eval_time_ms=7736.9163
+profile[eval] section=embedding_fwd group=embedding phase=forward calls=75 time_ms=1.037 share=0.0001
+profile[eval] section=layernorm_fwd group=layernorm phase=forward calls=375 time_ms=68.079 share=0.0088
+profile[eval] section=linear_fwd_qkv group=linear phase=forward calls=150 time_ms=1218.303 share=0.1575 gflops=6.1543
+profile[eval] section=attention_fwd group=attention phase=forward calls=150 time_ms=1636.828 share=0.2116 gflops=6.0896
+profile[eval] section=linear_fwd_out group=linear phase=forward calls=150 time_ms=400.093 share=0.0517 gflops=6.2467
+profile[eval] section=residual_add group=elementwise phase=forward calls=300 time_ms=7.595 share=0.0010
+profile[eval] section=linear_fwd_ff1 group=linear phase=forward calls=150 time_ms=1612.381 share=0.2084 gflops=6.2002
+profile[eval] section=relu_fwd group=elementwise phase=forward calls=150 time_ms=9.837 share=0.0013
+profile[eval] section=linear_fwd_ff2 group=linear phase=forward calls=150 time_ms=2622.786 share=0.3390 gflops=3.8116
+profile[eval] section=linear_fwd_cls group=linear phase=forward calls=75 time_ms=143.905 share=0.0186 gflops=6.1058
+profile[eval] section=softmax_ce_fwd group=loss phase=forward calls=75 time_ms=15.581 share=0.0020
+profile[eval] group=embedding time_ms=1.037 share=0.0001
+profile[eval] group=layernorm time_ms=68.079 share=0.0088
+profile[eval] group=linear time_ms=5997.469 share=0.7752 gflops=5.1472
+profile[eval] group=attention time_ms=1636.828 share=0.2116 gflops=6.0896
+profile[eval] group=elementwise time_ms=17.432 share=0.0023
+profile[eval] group=loss time_ms=15.581 share=0.0020
+profile[eval] phase=forward time_ms=7736.426 share=0.9999
+profile[eval] unaccounted time_ms=0.491 share=0.0001
+example_intent=set guest wifi off, set channel 6, set dns 8.8.8.8, firewall strict, tx power 70, max clients 32
+example_expected=set wifi.guest=0; set wifi.channel=6; set wan.dns=8.8.8.8; set firewall.mode=strict; set wifi.tx_power=70; set wifi.max_clients=32; commit;
+example_generated=set wifi.guest=0; set wifi.channel=6; set wan.dns=8.8.8.8; set firewall.mode=strict; set wifi.tx_power=70; set wifi.max_clients=32; commit;
+example_intent=set guest wifi off, set channel 6, set dns 1.1.1.1, firewall strict, tx power 100, max clients 64
+example_expected=set wifi.guest=0; set wifi.channel=6; set wan.dns=1.1.1.1; set firewall.mode=strict; set wifi.tx_power=100; set wifi.max_clients=64; commit;
+example_generated=set wifi.guest=0; set wifi.channel=6; set wan.dns=1.1.1.1; set firewall.mode=strict; set wifi.tx_power=100; set wifi.max_clients=64; commit;
+example_intent=set guest wifi on, set channel 1, set dns 1.1.1.1, firewall strict, tx power 100, max clients 32
+example_expected=set wifi.guest=1; set wifi.channel=1; set wan.dns=1.1.1.1; set firewall.mode=strict; set wifi.tx_power=100; set wifi.max_clients=32; commit;
+example_generated=set wifi.guest=1; set wifi.channel=1; set wan.dns=1.1.1.1; set firewall.mode=strict; set wifi.tx_power=100; set wifi.max_clients=32; commit;
+exact_command_match_rate=1.0000 (600/600)
+generation_time_ms=8132.6153
+profile[gen] section=embedding_fwd group=embedding phase=forward calls=150748 time_ms=6.267 share=0.0008
+profile[gen] section=layernorm_fwd group=layernorm phase=forward calls=753740 time_ms=89.048 share=0.0109
+profile[gen] section=linear_fwd_qkv group=linear phase=forward calls=301496 time_ms=1232.170 share=0.1515 gflops=6.0134
+profile[gen] section=attention_fwd group=attention phase=forward calls=301496 time_ms=1676.919 share=0.2062 gflops=5.8052
+profile[gen] section=linear_fwd_out group=linear phase=forward calls=301496 time_ms=439.734 share=0.0541 gflops=5.6167
+profile[gen] section=residual_add group=elementwise phase=forward calls=602992 time_ms=59.799 share=0.0074
+profile[gen] section=linear_fwd_ff1 group=linear phase=forward calls=301496 time_ms=1638.519 share=0.2015 gflops=6.0295
+profile[gen] section=relu_fwd group=elementwise phase=forward calls=301496 time_ms=33.138 share=0.0041
+profile[gen] section=linear_fwd_ff2 group=linear phase=forward calls=301496 time_ms=2637.589 share=0.3243 gflops=3.7456
+profile[gen] section=linear_fwd_cls group=linear phase=forward calls=150748 time_ms=161.831 share=0.0199 gflops=5.3655
+profile[gen] section=kv_cache_store group=kv_cache phase=forward calls=301496 time_ms=11.781 share=0.0014
+profile[gen] section=greedy_pick group=sampling phase=forward calls=84240 time_ms=6.629 share=0.0008
+profile[gen] group=embedding time_ms=6.267 share=0.0008
+profile[gen] group=layernorm time_ms=89.048 share=0.0109
+profile[gen] group=linear time_ms=6109.842 share=0.7513 gflops=4.9930
+profile[gen] group=attention time_ms=1676.919 share=0.2062 gflops=5.8052
+profile[gen] group=elementwise time_ms=92.937 share=0.0114
+profile[gen] group=kv_cache time_ms=11.781 share=0.0014
+profile[gen] group=sampling time_ms=6.629 share=0.0008
+profile[gen] phase=forward time_ms=7993.421 share=0.9829
+profile[gen] unaccounted time_ms=139.194 share=0.0171
+inference_time_ms=15869.6624
+total_time_ms=269167.1801
+wall_s=269.18 max_rss_kb=64512
